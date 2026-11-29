@@ -1,0 +1,17 @@
+# A template shipped with Multitrack, written as your track files are (https://github.com/thisisraff/paseo-multitrack/blob/main/docs/tracks.md). Each agent
+# step names a library prompt: {prompts.<name>} is looked up in the project file, then your library,
+# then the shipped one. Copy this file into your tracks folder to make the track your own.
+id: spike
+key: SPK
+name: Spike
+description: Explore whether an idea is feasible, with a working prototype. You decide what comes next.
+steps:
+  # Explore hands over on its own: Decide is the one place you read its report, so a gate here would ask you twice.
+  - id: explore
+    name: Explore
+    exit: auto
+    prompt: "{prompts.spike}"
+  - id: decide
+    name: Decide
+    exit: human
+    changes: explore

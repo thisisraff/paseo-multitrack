@@ -1,0 +1,17 @@
+{
+  "id": "multitrack",
+  "name": "Multitrack",
+  "description": "A board that runs coding agents through your workflows. Each kind of work gets a track of steps (agents, commands, your approvals), and every task follows it and stops where you tell it to.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/board.png",
+    "assets/track-editor.png",
+    "assets/task.png",
+    "assets/deploy.png",
+    "assets/demo.mp4"
+  ],
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]],
+  "requirements": {
+    "paseo": ">=0.17.4"
+  }
+}

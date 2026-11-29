@@ -1,0 +1,72 @@
+# A template shipped with Multitrack, written as your track files are (https://github.com/thisisraff/paseo-multitrack/blob/main/docs/tracks.md). Each agent
+# step names a library prompt: {prompts.<name>} is looked up in the project file, then your library,
+# then the shipped one. Copy this file into your tracks folder to make the track your own.
+id: feature
+key: FEAT
+name: Feature
+description: Define, plan, build, review and test a feature.
+steps:
+  - id: define
+    name: Define
+    exit: auto
+    prompt: "{prompts.define}"
+  - id: plan
+    name: Plan
+    exit: approve
+    prompt: "{prompts.plan}"
+  - id: build
+    name: Build
+    exit: auto
+    prompt: "{prompts.build}"
+  # Proves Build's "the tests pass" without an agent; skipped with a note without a test command.
+  - id: run-tests
+    name: Run tests
+    optional: true
+    script: "{commands.test}"
+    routes: { issues: build }
+  # Review's issues send the task back to Build.
+  - id: review
+    name: Review
+    exit: auto
+    routes: { issues: build }
+    prompt: |-
+      Build reported:
+
+      {outcome.build}
+
+      {prompts.review}
+  # QA records the changed flow, and sends a visibly broken one back.
+  - id: qa
+    name: QA
+    exit: auto
+    optional: true
+    routes: { issues: build }
+    prompt: "{prompts.qa}"
+  # Merges cleanly stops a conflicting branch before you spend time testing it.
+  - id: test
+    name: Tests & QA
+    exit: human
+    changes: build
+    before:
+      - name: Merges cleanly
+        script: |-
+          [ -n "$MULTITRACK_BASE" ] || { echo "Can't tell: the task's base branch is unknown."; exit 0; }
+          git fetch -q origin "$MULTITRACK_BASE" 2>/dev/null || { echo "Can't tell: couldn't fetch $MULTITRACK_BASE from origin."; exit 0; }
+          files=$(git merge-tree --write-tree --name-only --no-messages HEAD FETCH_HEAD 2>/dev/null); code=$?
+          [ $code -ne 1 ] || { printf 'Conflicts with origin/%s in:\n%s\nRebase onto origin/%s.\n' "$MULTITRACK_BASE" "$(echo "$files" | tail -n +2)" "$MULTITRACK_BASE"; exit 1; }
+          [ $code -eq 0 ] && echo "Merges cleanly into origin/$MULTITRACK_BASE." || echo "Can't tell: git merge-tree failed (it needs git 2.38 or later)."
+  - id: deploy
+    name: Deploy
+    exit: human
+    optional: true
+    changes: build
+    # Skipped when the project defines neither: Multitrack ships no deploy prompt.
+    before:
+      - agent: Deploy plan
+        prompt: "{prompts.deploy}"
+        optional: true
+      - script: "{commands.deploy}"
+        name: Deploy
+        optional: true
+        confirm: true
+        in: project

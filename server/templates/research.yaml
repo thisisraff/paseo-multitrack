@@ -1,0 +1,16 @@
+# A template shipped with Multitrack, written as your track files are (https://github.com/thisisraff/paseo-multitrack/blob/main/docs/tracks.md). Each agent
+# step names a library prompt: {prompts.<name>} is looked up in the project file, then your library,
+# then the shipped one. Copy this file into your tracks folder to make the track your own.
+id: research
+key: RES
+name: Research
+description: Investigate a question and reach a decision. No code changes.
+workspace: main
+steps:
+  - id: research
+    name: Research
+    exit: approve
+    prompt: "{prompts.research}"
+  - id: decide
+    name: Decide
+    exit: human

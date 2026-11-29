@@ -1,0 +1,14 @@
+node_modules/
+
+# pr-review-until-converged ledger (local only)
+.pr-review/
+
+# Personal Claude Code files
+CLAUDE.local.md
+.claude/
+
+# Local notes on gaps in Paseo, kept out of the repo
+docs/paseo-upstream.md
+
+# npm pack output
+*.tgz

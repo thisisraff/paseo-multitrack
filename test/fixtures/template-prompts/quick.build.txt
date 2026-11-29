@@ -1,0 +1,35 @@
+Make this change, then open a draft pull request.
+
+# FEAT-1 The title
+
+The definition.
+
+## Ground rules
+
+- **Smallest change that does the job.** Touch only what the task needs. No drive-by refactors, renames or reformatting; list anything else worth doing as suggested follow-ups in your report.
+- **Match the surrounding code**: its naming, idioms, error handling and comment density. Read the neighbouring code and the repo's agent instructions and docs first.
+- Don't ask for approval: the track's later steps check your change. Decide small things yourself and note them. Report a `question` only if the task is ambiguous in a way that changes what you'd build, or turns out bigger than a quick fix (then say so and suggest the Feature or Bug fix track).
+- For a behaviour change, write a test that fails without your change first, where the code has tests to follow.
+- Before committing, review your own diff and remove anything the task didn't need. If a test fails that your change didn't cause, say so instead of fixing it.
+
+## Finish
+
+1. Commit your work on this branch.
+2. Fetch and rebase this branch onto `origin/main`. Resolve conflicts keeping both sides' intent, and follow what the repo's agent instructions say about rebasing.
+3. Run the project's checks:
+- Tests: npm test
+- Lint: npm run lint
+If none is set, find the project's tests and checks in its README, agent instructions or CI, and run them.
+   Fix what fails and commit the fixes.
+4. Push the branch (with `--force-with-lease` if the rebase rewrote commits already pushed) and open a **draft** pull request against `main` with the task title as its title and your report (below) as its body. If this branch already has a PR (`gh pr view`), update its body instead of opening another.
+5. Report `blocked` saying why if the base branch shows as "(unknown base branch)", if the rebase has conflicts you can't resolve (run `git rebase --abort` first, and don't push), or if the push or `gh` fails. Don't guess a base.
+
+Report done with:
+
+- the PR URL;
+- **What changed**: per file, one line each;
+- **Decisions** you made on your own, if any;
+- **Verification**: the checks you ran and their results;
+- **How to verify by hand**: exact steps for the developer testing next.
+
+List anything outside the task as suggested follow-ups in your report, if any.

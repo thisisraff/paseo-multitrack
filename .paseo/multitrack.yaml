@@ -1,0 +1,14 @@
+# This repo's QA app and deploy script (DESIGN.md decisions 51, 56). See docs/project-file.md.
+commands:
+  qa:
+    command: (test -d node_modules || npm ci --no-audit --no-fund) && node scripts/qa-app.mjs --port {port}
+    url: http://127.0.0.1:{port}/
+    notes: >-
+      This is Paseo's web app connected to a throwaway Paseo daemon that runs this worktree's Multitrack
+      plugin, seeded with example tasks (in Backlog, Build, Quick fix Review, one in Tests & QA whose QA agent
+      has reported, one in Quick fix QA still recording, and one Done). The live plugin is never touched. Click
+      "Multitrack" in the sidebar to open the board; it can take a few seconds after the URL answers. Show the
+      change on the seeded tasks, or create one with New task. Stop the app with Ctrl-C (SIGINT or SIGTERM),
+      which removes the throwaway daemon's home.
+  # Deploy runs it in the main checkout, after you confirm it.
+  deploy: scripts/deploy-plugin.sh

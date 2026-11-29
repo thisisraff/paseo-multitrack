@@ -1,0 +1,47 @@
+# A template shipped with Multitrack, written as your track files are (https://github.com/thisisraff/paseo-multitrack/blob/main/docs/tracks.md). Each agent
+# step names a library prompt: {prompts.<name>} is looked up in the project file, then your library,
+# then the shipped one. Copy this file into your tracks folder to make the track your own.
+id: quick
+key: QUICK
+name: Quick fix
+description: "Small change: build, review, test and deploy."
+steps:
+  - id: build
+    name: Build
+    exit: auto
+    prompt: "{prompts.quick-build}"
+  - id: review
+    name: Review
+    exit: auto
+    routes: { issues: build }
+    prompt: |-
+      Build reported:
+
+      {outcome.build}
+
+      {prompts.review}
+  - id: qa
+    name: QA
+    exit: auto
+    optional: true
+    routes: { issues: build }
+    prompt: "{prompts.qa}"
+  - id: test
+    name: Tests & QA
+    exit: human
+    changes: build
+  - id: deploy
+    name: Deploy
+    exit: human
+    optional: true
+    changes: build
+    # Skipped when the project defines neither: Multitrack ships no deploy prompt.
+    before:
+      - agent: Deploy plan
+        prompt: "{prompts.deploy}"
+        optional: true
+      - script: "{commands.deploy}"
+        name: Deploy
+        optional: true
+        confirm: true
+        in: project

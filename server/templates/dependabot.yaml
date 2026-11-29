@@ -1,0 +1,58 @@
+# The Dependabot template, shipped with Multitrack but outside the starting set: a track exists only
+# once you make one from it, and making it is the opt-in to merging on its own. Unlike the other
+# templates, its prompts name Dependabot and gh: that's what it's for.
+id: dependabot
+key: DEP
+name: Dependabot
+description: Wait for CI, fix it if red, judge what the bump changes here, try it running, and merge Dependabot PRs on its own when safe.
+# Only Dependabot's PRs: gh reports its app's login as app/dependabot.
+merges:
+  authors: [app/dependabot]
+steps:
+  # The sleep lets GitHub register the checks of a push that just happened.
+  - id: wait-ci
+    name: Wait for CI
+    script: sleep 30; gh pr checks "$MULTITRACK_PR_NUMBER" --watch --interval 30
+    minutes: 60
+    routes: { done: judge, issues: fix }
+  - id: fix
+    name: Fix
+    exit: auto
+    routes: { done: wait-ci, issues: review }
+    prompt: "{prompts.dependabot-fix}"
+  - id: judge
+    name: Judge risk
+    exit: auto
+    routes: { question: review, issues: fix }
+    prompt: "{prompts.dependabot-judge}"
+  # The QA prompt with this track's stakes: here its done is the last word before the merge.
+  - id: qa
+    name: QA
+    exit: auto
+    optional: true
+    routes: { issues: fix }
+    prompt: |-
+      {prompts.qa}
+
+      ## In this track
+
+      The change is a dependency update, and the steps above come from the agent that judged it: they exercise the places that use the updated dependencies. Nobody looks at your recording before the merge: when you report `done`, Multitrack merges the PR on its own. So, differently from the above:
+
+      - If it won't start, or its URL never answers, report `issues` with the last lines of its output, not a skip: the update may be why.
+      - "Nothing to see" in the steps is a skip: report `done` with "skipped: no visible change: <why>".
+      - While you're there, look around the screens the steps pass through, and check the console and `.qa/app.log` for new errors. Anything that looks broken is `issues`.
+  - id: merge
+    name: Merge
+    merge: true
+    routes: { done: done, issues: review }
+  - id: review
+    name: Review
+    exit: human
+    changes: fix
+  # Archiving the workspace archives its sessions too; then the branch can go, locally and on GitHub if it's still there.
+  - id: done
+    before:
+      - builtin: archive-workspace
+      - builtin: delete-branch
+        local: true
+        remote: true

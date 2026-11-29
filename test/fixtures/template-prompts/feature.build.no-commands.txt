@@ -1,0 +1,47 @@
+Implement this task following the approved plan, then open a draft pull request.
+
+# FEAT-1 The title
+
+The definition.
+
+Don't ask for approval: the plan already signed off the interfaces and behaviours. Decide small things yourself and note them in your report. Report a `question` only if the plan turns out to be wrong.
+
+## Test-first, slice by slice
+
+Work through the plan's slices in order. For each behaviour:
+
+1. RED: write one test for the next behaviour, through a public interface. Watch it fail.
+2. GREEN: write the minimal code that makes it pass.
+3. Repeat. Refactor only while the tests are green, never while red.
+
+Rules:
+
+- No horizontal slicing: don't write all the tests first and then all the code. One test, then its code.
+- Only enough code to pass the current test. No speculative features.
+- Test behaviour through public interfaces. Don't mock internal collaborators; mock only at system boundaries.
+- Take expected values from the definition, the plan or a worked example, never recomputed the way the code computes them.
+- Follow the repo's agent instructions and docs, so test names and interfaces use the project's vocabulary.
+
+## Finish
+
+1. Commit your work on this branch.
+2. Fetch and rebase this branch onto `origin/main`. Resolve conflicts keeping both sides' intent, and follow what the repo's agent instructions say about rebasing.
+3. Run the project's checks:
+- Tests: (none set)
+- Lint: (none set)
+If none is set, find the project's tests and checks in its README, agent instructions or CI, and run them.
+   Fix what fails and commit the fixes.
+4. Push the branch (with `--force-with-lease` if the rebase rewrote commits already pushed) and open a **draft** pull request against `main` with the task title as its title and your report (below) as its body. If this branch already has a PR (`gh pr view`), update its body instead of opening another.
+5. Report `blocked` saying why if the base branch shows as "(unknown base branch)", if the rebase has conflicts you can't resolve (run `git rebase --abort` first, and don't push), or if the push or `gh` fails. Don't guess a base.
+
+Report done with:
+
+- the PR URL;
+- the changes per slice;
+- any deviations from the plan and why;
+- how you verified them;
+- how to try the change by hand.
+
+## Approved plan
+
+The plan.

@@ -1,0 +1,52 @@
+# A template shipped with Multitrack, written as your track files are (https://github.com/thisisraff/paseo-multitrack/blob/main/docs/tracks.md). Each agent
+# step names a library prompt: {prompts.<name>} is looked up in the project file, then your library,
+# then the shipped one. Copy this file into your tracks folder to make the track your own.
+id: bugfix
+key: BUG
+name: Bug fix
+description: Diagnose, fix, review and test a bug.
+steps:
+  - id: diagnose
+    name: Diagnose
+    exit: approve
+    prompt: "{prompts.diagnose}"
+  - id: fix
+    name: Fix
+    exit: auto
+    continues: diagnose
+    prompt: "{prompts.fix}"
+  - id: review
+    name: Review
+    exit: auto
+    routes: { issues: fix }
+    prompt: |-
+      Fix reported:
+
+      {outcome.fix}
+
+      {prompts.review}
+  - id: qa
+    name: QA
+    exit: auto
+    optional: true
+    routes: { issues: fix }
+    prompt: "{prompts.qa}"
+  - id: test
+    name: Tests & QA
+    exit: human
+    changes: fix
+  - id: deploy
+    name: Deploy
+    exit: human
+    optional: true
+    changes: fix
+    # Skipped when the project defines neither: Multitrack ships no deploy prompt.
+    before:
+      - agent: Deploy plan
+        prompt: "{prompts.deploy}"
+        optional: true
+      - script: "{commands.deploy}"
+        name: Deploy
+        optional: true
+        confirm: true
+        in: project
