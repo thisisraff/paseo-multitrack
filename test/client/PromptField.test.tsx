@@ -189,10 +189,11 @@ test("with no task picked, Preview places the library prompts and leaves the oth
   assert.ok(await screen.findByText("Build the plan for {task.key}, then {prompts.deploy}"));
 });
 
-test("Insert sits in the editor's toolbar, and Preview hides the toolbar's editing buttons", async () => {
+test("Insert sits in the editor's toolbar as \"{ }\", and Preview hides the toolbar's editing buttons", async () => {
   renderWithClient(<Harness />, { rpc: [previewTasks()] });
   assert.ok(screen.getByLabelText("Bold (⌘B)"));
   assert.ok(screen.getByLabelText("Insert placeholder"));
+  assert.ok(screen.getByText("{ }"), "labelled { } beside the formatting buttons");
   fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
   assert.ok(!screen.queryByLabelText("Bold (⌘B)"));
   assert.ok(!screen.queryByLabelText("Insert placeholder"));
