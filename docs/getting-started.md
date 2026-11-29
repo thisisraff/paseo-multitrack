@@ -14,11 +14,13 @@ From nothing to your first task on the board, then how to tell Multitrack about 
 
 ## Install
 
-Install it from Paseo's plugin directory in the app. To install from the command line instead, first turn plugins on in Paseo's Settings › Plugins: they're off until then, and a plugin installed while they're off stays disabled, whatever `paseo plugin enable` says. Then run:
+Turn plugins on in Paseo's Settings › Plugins: they're off until then, and a plugin installed while they're off stays disabled, whatever `paseo plugin enable` says. Then run:
 
 ```sh
-paseo plugin install github:thisisraff/paseo-multitrack
+paseo plugin install npm:paseo-multitrack
 ```
+
+It will also be in Paseo's plugin directory in the app once the listing is approved.
 
 The CLI prints a notice about trusting the plugin, then Paseo runs `npm ci --omit=dev --ignore-scripts` in it to install its runtime dependencies. Check it reached `running` with `paseo plugin ls`. Multitrack then shows in Paseo's sidebar. `paseo plugin update multitrack` upgrades it.
 
