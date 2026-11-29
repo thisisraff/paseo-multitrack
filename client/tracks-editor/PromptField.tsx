@@ -131,6 +131,7 @@ export function PromptField({
           insertRef={insert}
           minHeight={160}
           showPreviewRef={showPreview}
+          sideBySide
           toolbarTools={<InsertMenu theme={theme} chips={chips} label="{ }" align="start" onInsert={(chip) => insert.current?.(chip.text, chip.select)} />}
           previewOf={(text) => expandPrompts(text, library, { keepMissing: true }).text}
           toolbarExtra={

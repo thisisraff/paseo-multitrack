@@ -8,12 +8,23 @@ import { code, continueListOnEnter, indent, insertAt, insertLink, outdent, toggl
 import type { AttachmentOwner, AttachmentView } from "../../shared/rpc.ts";
 import { Markdown, MONO } from "../markdown/Markdown.tsx";
 import type { Caps } from "../platform.ts";
+import { useDebouncedValue } from "../hooks.ts";
 import { pendingUploads } from "../pending-uploads.ts";
 import { type PressState, SPACE, Tab, TYPE, WEIGHT } from "../ui.tsx";
 import { useUpload } from "../upload.ts";
 import { useWidth } from "../remembered.ts";
 import { asTextArea, fitHeight, hasTextSelection, listenForFiles, pickFiles, roomInScroller, sizeOf, type DomKeyEvent, type DomTextArea, type WebFile } from "../web.ts";
 import { UploadProgress } from "./AttachmentList.tsx";
+
+/** Wide enough for the source and a live preview side by side. */
+const SIDE_BY_SIDE_MIN_WIDTH = 900;
+
+/**
+ * The live preview re-renders the whole document, so it waits for a pause in typing. A timer, not
+ * `useDeferredValue`: Paseo's host owns the React root, and deferred rendering does nothing under a
+ * legacy root (decision 37).
+ */
+const PREVIEW_DEBOUNCE_MS = 150;
 
 type Op = (text: string, sel: Selection) => Edit;
 
@@ -33,7 +44,8 @@ const COMPACT_TOOLBAR = ["checklist", "heading", "bold"] as const;
 /**
  * Markdown source editing: a monospace text area with a small toolbar. On web it also takes
  * shortcuts (⌘B, ⌘I, ⌘K, Tab, Enter continues lists) and pasted or dropped files, which are
- * uploaded to `owner` and referenced at the cursor.
+ * uploaded to `owner` and referenced at the cursor. With `sideBySide`, wide layouts
+ * get a live preview beside it.
  * Unless it fills its parent, the text area grows with its text, so long text reads without a
  * scrollbar of its own.
  */
@@ -62,6 +74,7 @@ export function MarkdownEditor({
   showPreviewRef,
   startInPreview = false,
   fitInView = false,
+  sideBySide: allowSideBySide = false,
 }: {
   theme: PluginTheme;
   caps: Caps;
@@ -103,6 +116,8 @@ export function MarkdownEditor({
   startInPreview?: boolean;
   /** Grow with the text only until the surrounding scroll view is full, then scroll inside (web; keeps what's under it, like Save, on screen). */
   fitInView?: boolean;
+  /** From 900 px wide, the source and a live preview side by side instead of Write | Preview tabs (track prompts; a definition is read or written, not both at once). */
+  sideBySide?: boolean;
 }) {
   const { colors } = theme;
   const input = useRef<TextInput | null>(null);
@@ -110,7 +125,7 @@ export function MarkdownEditor({
   const pending = useRef<Selection | null>(null);
   const latest = useRef({ value, onChange });
   latest.current = { value, onChange };
-  // A width change rewraps the text, so the text box is measured again.
+  // Before paint, so a wide editor opens side by side instead of stacked for a frame.
   const { width, ref: box, onLayout } = useWidth(null);
   const [preview, setPreview] = useState(startInPreview);
   if (showPreviewRef) showPreviewRef.current = () => setPreview(true);
@@ -190,7 +205,7 @@ export function MarkdownEditor({
   attachRef.current = attach;
 
   // Web: keys and files straight from the textarea, which react-native-web hands us as the ref.
-  // A callback ref, because the text area remounts (Write/Preview).
+  // A callback ref, because the text area remounts (Write/Preview, side by side).
   const unwire = useRef<(() => void) | null>(null);
   const latestKey = useRef(keyRef?.current ?? null);
   latestKey.current = keyRef?.current ?? null;
@@ -245,8 +260,9 @@ export function MarkdownEditor({
     };
   }
 
-  // Write or Preview, never both: nobody reads the source and its preview at once, and two columns crowd both.
-  const showPreview = !caps.compact && preview;
+  const sideBySide = allowSideBySide && !caps.compact && width >= SIDE_BY_SIDE_MIN_WIDTH;
+  const showPreview = !caps.compact && (sideBySide || preview);
+  const previewed = useDebouncedValue(value, PREVIEW_DEBOUNCE_MS);
 
   // Web: measure the textarea after each change (and when it remounts or reflows). Native
   // reports its content size through onContentSizeChange instead.
@@ -256,14 +272,14 @@ export function MarkdownEditor({
     const needed = area ? fitHeight(area) : null;
     const room = fitInView ? roomInScroller(area) : null;
     if (needed !== null) setContentHeight(room === null ? needed : Math.min(needed, Math.max(minHeight, room)));
-  }, [value, width, fill, showPreview, fitInView, minHeight]);
+  }, [value, width, fill, sideBySide, showPreview, fitInView, minHeight]);
   // The tabbed preview stops where the text box would: when the scroll view around it is full.
   useLayoutEffect(() => {
-    if (!fitInView || !showPreview) return;
+    if (!fitInView || !showPreview || sideBySide) return;
     const view = previewBox.current as { getScrollableNode?: () => unknown } | null;
     const room = roomInScroller(view?.getScrollableNode?.() ?? view);
     setPreviewMax(room === null ? null : Math.max(minHeight, room));
-  }, [value, width, fitInView, showPreview, minHeight]);
+  }, [value, width, fitInView, sideBySide, showPreview, minHeight]);
   const toolbar = caps.compact ? COMPACT_TOOLBAR : DESKTOP_TOOLBAR;
   const big = caps.compact;
   const fontSize = big ? TYPE.body : TYPE.row;
@@ -291,7 +307,7 @@ export function MarkdownEditor({
       multiline
       autoCapitalize="sentences"
       style={{
-        flex: fill ? 1 : undefined,
+        flex: fill || sideBySide ? 1 : undefined,
         minHeight,
         height: fill ? undefined : Math.max(minHeight, contentHeight),
         color: colors.foreground,
@@ -310,7 +326,7 @@ export function MarkdownEditor({
   const placed = popup ? caretPoint(value, popup.at, sizeOf(input.current)?.width ?? 0, fontSize, lineHeight) : null;
   // Always wrapped, so the popup coming and going doesn't remount the field under the cursor.
   const source = (
-    <View style={{ flex: fill ? 1 : undefined }}>
+    <View style={{ flex: fill || sideBySide ? 1 : undefined }}>
       {field}
       {popup && placed ? <View style={{ position: "absolute", zIndex: 10, top: placed.top, left: placed.left }}>{popup.content}</View> : null}
     </View>
@@ -320,7 +336,7 @@ export function MarkdownEditor({
     <View ref={box} onLayout={onLayout} style={{ gap: SPACE.sm, flex: fill ? 1 : undefined }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: big ? SPACE.md : SPACE.xs }}>
         {/* Preview alone has no text area for them to edit. */}
-        {showPreview ? null : (
+        {showPreview && !sideBySide ? null : (
           <>
             {toolbar.map((id) => {
               const { icon, hint, op } = OPS[id]!;
@@ -334,14 +350,24 @@ export function MarkdownEditor({
         )}
         <View style={{ flex: 1 }} />
         {toolbarExtra}
-        {!caps.compact ? (
+        {!caps.compact && !sideBySide ? (
           <View role="tablist" style={{ flexDirection: "row", gap: SPACE.xs }}>
             <Tab theme={theme} label="Write" selected={!preview} onPress={() => setPreview(false)} />
             <Tab theme={theme} label="Preview" selected={preview} onPress={() => setPreview(true)} />
           </View>
         ) : null}
       </View>
-      {showPreview ? (
+      {sideBySide ? (
+        <View style={{ flexDirection: "row", gap: SPACE.md, flex: fill ? 1 : undefined, alignItems: "stretch" }}>
+          <View style={{ flex: 1 }}>{source}</View>
+          <ScrollView
+            style={{ flex: 1, minHeight, borderWidth: 1, borderColor: colors.border, borderRadius: 6 }}
+            contentContainerStyle={{ padding: SPACE.md }}
+          >
+            {previewBody ?? <PreviewBody theme={theme} value={previewOf ? previewOf(previewed) : previewed} owner={owner} files={files} />}
+          </ScrollView>
+        </View>
+      ) : showPreview ? (
         // A click on the preview goes back to writing; links and chips claim their own press, and a click that ends a text selection is a copy.
         <ScrollView
           ref={previewBox}
