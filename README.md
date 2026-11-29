@@ -41,11 +41,13 @@ The Feature and Bug fix tracks are inspired by the workflow [Matt Pocock](https:
 
 You need [Paseo](https://paseo.sh) 0.17.4 or later on macOS or Linux, Node 22.18 or later with npm on the daemon's PATH, and the [`gh` CLI](https://cli.github.com) signed in. The full list is in [Getting started](docs/getting-started.md#requirements).
 
-Install it from Paseo's plugin directory in the app. To install from the command line instead, first turn plugins on in Paseo's Settings › Plugins (they're off until then, and a plugin installed while they're off stays disabled), then run:
+Turn plugins on in Paseo's Settings › Plugins (they're off until then, and a plugin installed while they're off stays disabled), then run:
 
 ```sh
-paseo plugin install github:thisisraff/paseo-multitrack
+paseo plugin install npm:paseo-multitrack
 ```
+
+It will also be in Paseo's plugin directory in the app once the listing is approved.
 
 Then open **Multitrack** in Paseo's sidebar, pick a provider, and click **New task**. [Getting started](docs/getting-started.md) walks through the first one.
 
