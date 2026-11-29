@@ -131,7 +131,8 @@ export function PromptField({
           insertRef={insert}
           minHeight={160}
           showPreviewRef={showPreview}
-          toolbarTools={<InsertMenu theme={theme} chips={chips} align="start" onInsert={(chip) => insert.current?.(chip.text, chip.select)} />}
+          sideBySide
+          toolbarTools={<InsertMenu theme={theme} chips={chips} label="{ }" align="start" onInsert={(chip) => insert.current?.(chip.text, chip.select)} />}
           previewOf={(text) => expandPrompts(text, library, { keepMissing: true }).text}
           toolbarExtra={
             <PreviewPicker
@@ -248,10 +249,10 @@ function PlaceholderRow({ theme, chip, role, active = false, onPress }: { theme:
 }
 
 /**
- * { } Insert: the placeholders `chips` holds, grouped, with a search field, in the house menu. Picking one inserts it
+ * Insert ("{ }" in a prompt's toolbar): the placeholders `chips` holds, grouped, with a search field, in the house menu. Picking one inserts it
  * through `onInsert`, a tick after the menu closes, so focus is back in the field it lands in.
  */
-export function InsertMenu({ theme, chips, align = "end", onInsert }: { theme: PluginTheme; chips: readonly PlaceholderChip[]; /** Which edge of the button the menu lines up with. */ align?: "start" | "end"; onInsert: (chip: PlaceholderChip) => void }) {
+export function InsertMenu({ theme, chips, label = "{ } Insert", align = "end", onInsert }: { theme: PluginTheme; chips: readonly PlaceholderChip[]; /** "{ }" alone in an editor's toolbar, beside its formatting buttons. */ label?: string; /** Which edge of the button the menu lines up with. */ align?: "start" | "end"; onInsert: (chip: PlaceholderChip) => void }) {
   const anchor = useRef<View>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -262,7 +263,7 @@ export function InsertMenu({ theme, chips, align = "end", onInsert }: { theme: P
   const shown = matchPlaceholders(chips, query);
   return (
     <View ref={anchor}>
-      <Button theme={theme} kind="quiet" label="{ } Insert" hint="Insert placeholder" onPress={() => setOpen(true)} />
+      <Button theme={theme} kind="quiet" label={label} hint="Insert placeholder" onPress={() => setOpen(true)} />
       {open ? (
         <Menu theme={theme} label="Placeholders" anchor={anchor} align={align} width={360} focusItems={false} onClose={close}>
           <View style={{ paddingHorizontal: SPACE.sm, paddingBottom: SPACE.xs }}>

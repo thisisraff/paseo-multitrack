@@ -13,8 +13,7 @@ function Editor() {
   return <MarkdownEditor theme={THEME} caps={CAPS} value={value} onChange={setValue} owner={{ kind: "task", id: "tsk_1" }} files={[]} />;
 }
 
-test("the Preview tab shows what was just typed, without waiting for the live preview's pause", () => {
-  // happy-dom lays the editor out at width 0, so it's the tabbed layout, not side by side.
+test("the Preview tab shows what was just typed", () => {
   renderWithClient(<Editor />);
   fireEvent.change(screen.getByLabelText("Definition (markdown)"), { target: { value: "# New heading" } });
   fireEvent.click(screen.getByRole("tab", { name: "Preview" }));

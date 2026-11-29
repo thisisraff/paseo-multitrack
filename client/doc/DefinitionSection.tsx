@@ -70,8 +70,9 @@ export function DefinitionSection({
   }, [startEditing]);
   useEffect(() => onEditingChange?.(draft.editing), [draft.editing, onEditingChange]);
 
+  // The sub-view scrolls, so there's nothing to fill: its text box grows with the text, like the preview, until Save would leave the screen.
   if (draft.editing) {
-    return <Editing task={task} draft={draft} files={files} owner={owner} theme={theme} caps={caps} fill attachments={attachments} onViewTheirs={(versionId) => setHistory({ versionId })} history={history} onCloseHistory={() => setHistory(null)} onToggleHistory={() => setHistory(history ? null : {})} subView={subView} docFiles={docFiles} />;
+    return <Editing task={task} draft={draft} files={files} owner={owner} theme={theme} caps={caps} fill={!subView} attachments={attachments} onViewTheirs={(versionId) => setHistory({ versionId })} history={history} onCloseHistory={() => setHistory(null)} onToggleHistory={() => setHistory(history ? null : {})} subView={subView} docFiles={docFiles} />;
   }
 
   const empty = !task.description.trim();
@@ -234,6 +235,8 @@ function Editing({
         files={files}
         placeholder="What should this achieve? Markdown works: # headings, - [ ] checklists, `code`…"
         autoFocus={!caps.compact}
+        startInPreview={!!subView}
+        fitInView={!!subView}
         fill={fill}
         minHeight={fill ? 320 : 220}
       />
