@@ -116,7 +116,7 @@ export function MarkdownEditor({
   startInPreview?: boolean;
   /** Grow with the text only until the surrounding scroll view is full, then scroll inside (web; keeps what's under it, like Save, on screen). */
   fitInView?: boolean;
-  /** From 900 px wide, the source and a live preview side by side instead of Write | Preview tabs (track prompts; a definition is read or written, not both at once). */
+  /** From 900 px wide, the source and a live preview side by side instead of Write | Preview tabs (track prompts, the expanded New task form; a definition in a panel is read or written, not both at once). */
   sideBySide?: boolean;
 }) {
   const { colors } = theme;

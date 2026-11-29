@@ -141,6 +141,7 @@ export function NewTaskForm({
           files={attached}
           placeholder="A short description is fine. The first step will flesh it out."
           minHeight={expanded ? 420 : 160}
+          sideBySide={expanded}
         />
         <AttachmentList
           owner={owner}
