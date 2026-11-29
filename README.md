@@ -4,6 +4,20 @@
 
 ![The board: tasks on their tracks, agents working, and what needs you at the top](assets/board.png)
 
+## Install
+
+You need [Paseo](https://paseo.sh) 0.17.4 or later on macOS or Linux, Node 22.18 or later with npm on the daemon's PATH, and the [`gh` CLI](https://cli.github.com) signed in. The full list is in [Getting started](docs/getting-started.md#requirements).
+
+Turn plugins on in Paseo's Settings › Plugins (they're off until then, and a plugin installed while they're off stays disabled), then run:
+
+```sh
+paseo plugin install npm:paseo-multitrack
+```
+
+It will also be in Paseo's plugin directory in the app once the listing is approved.
+
+Then open **Multitrack** in Paseo's sidebar, pick a provider, and click **New task**. [Getting started](docs/getting-started.md) walks through the first one.
+
 ## Why
 
 Leave a coding agent alone with a task and you get a different process every time. Sometimes it plans, sometimes it dives in. Sometimes it tests, sometimes it says "done" without running anything. Good results come from a process, and a process only helps if it's followed every time.
@@ -36,20 +50,6 @@ One Feature task on a sample project, from the board. Define's agent asks a ques
 The Feature and Bug fix tracks are inspired by the workflow [Matt Pocock](https://github.com/mattpocock/skills) teaches for working with coding agents.
 
 ![A task that's yours to try: QA's recording of the change, and the button that merges its PR](assets/task.png)
-
-## Install
-
-You need [Paseo](https://paseo.sh) 0.17.4 or later on macOS or Linux, Node 22.18 or later with npm on the daemon's PATH, and the [`gh` CLI](https://cli.github.com) signed in. The full list is in [Getting started](docs/getting-started.md#requirements).
-
-Turn plugins on in Paseo's Settings › Plugins (they're off until then, and a plugin installed while they're off stays disabled), then run:
-
-```sh
-paseo plugin install npm:paseo-multitrack
-```
-
-It will also be in Paseo's plugin directory in the app once the listing is approved.
-
-Then open **Multitrack** in Paseo's sidebar, pick a provider, and click **New task**. [Getting started](docs/getting-started.md) walks through the first one.
 
 ## Documentation
 
