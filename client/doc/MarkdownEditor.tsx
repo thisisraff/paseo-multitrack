@@ -268,7 +268,7 @@ export function MarkdownEditor({
     const needed = area ? fitHeight(area) : null;
     const room = fitInView ? roomInScroller(area) : null;
     if (needed !== null) setContentHeight(room === null ? needed : Math.min(needed, Math.max(minHeight, room)));
-  }, [value, width, fill, sideBySide, showPreview]);
+  }, [value, width, fill, sideBySide, showPreview, fitInView, minHeight]);
   // The tabbed preview stops where the text box would: when the scroll view around it is full.
   useLayoutEffect(() => {
     if (!fitInView || !showPreview || sideBySide) return;
