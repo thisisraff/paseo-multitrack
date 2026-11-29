@@ -11,10 +11,10 @@ You need [Paseo](https://paseo.sh) 0.17.4 or later on macOS or Linux, Node 22.18
 Turn plugins on in Paseo's Settings › Plugins (they're off until then, and a plugin installed while they're off stays disabled), then run:
 
 ```sh
-paseo plugin install npm:paseo-multitrack
+paseo plugin add thisisraff/multitrack
 ```
 
-It will also be in Paseo's plugin directory in the app once the listing is approved.
+It's also in Paseo's plugin directory in the app.
 
 Then open **Multitrack** in Paseo's sidebar, pick a provider, and click **New task**. [Getting started](docs/getting-started.md) walks through the first one.
 
