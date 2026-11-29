@@ -104,6 +104,23 @@ export function fitHeight(area: DomTextArea): number | null {
   return needed + 2; // scrollHeight leaves out the 1px border on each side
 }
 
+/**
+ * How tall `area` can get before its scrolling ancestor would have to scroll: the ancestor's visible
+ * height less everything else in its content. Null off the web or outside a scroll view.
+ */
+export function roomInScroller(area: unknown): number | null {
+  type Box = { parentElement?: Box | null; firstElementChild?: Box | null; offsetHeight?: number; clientHeight?: number };
+  const styleOf = (globalThis as { getComputedStyle?: (el: unknown) => { overflowY: string } }).getComputedStyle;
+  const node = area as Box | null;
+  if (!styleOf || typeof node?.offsetHeight !== "number") return null;
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    if (!/(auto|scroll)/.test(styleOf(el).overflowY)) continue;
+    const content = el.firstElementChild?.offsetHeight;
+    return typeof content === "number" && typeof el.clientHeight === "number" ? el.clientHeight - (content - node.offsetHeight) : null;
+  }
+  return null;
+}
+
 /** The DOM element behind a react-native-web ref, if it is one. */
 export function asTextArea(ref: unknown): DomTextArea | null {
   const node = ref as Partial<DomTextArea> | null;

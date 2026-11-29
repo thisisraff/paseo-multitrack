@@ -59,14 +59,19 @@ test("Definition and Latest report sit in a tab list, the shown one selected", a
   assert.equal(tabs.filter((selected) => selected === "true").length, 1);
 });
 
-test("the Task panel's Definition sub-view opens on the editor, and its Back asks before it drops a draft", async () => {
+test("the Task panel's Definition sub-view opens the editor on its Preview tab, a click on the preview switches to Write, and its Back asks before it drops a draft", async () => {
   const task = taskView({ id: "tsk_1", key: "FEAT-1", description: "Do it." });
   const caps = { compact: false, web: true, canOpenFiles: false, canPickFiles: false, canPlayVideo: false } as Parameters<typeof TaskDocView>[0]["caps"];
   let back = 0;
   renderWithClient(<TaskDocView taskId="tsk_1" theme={THEME} caps={caps} subView onBack={() => back++} />, {
     rpc: [on(taskGetRpc, () => ({ task, agents: [], events: [], attachments: [], snapshot: null, hooks: [], suggestions: [] }))],
   });
-  fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Changed" } });
+  const title = await screen.findByLabelText("Title");
+  const selected = (name: string) => (screen.getByRole("tab", { name }) as unknown as { getAttribute(n: string): string | null }).getAttribute("aria-selected");
+  assert.ok(selected("Preview") === "true", "opens on Preview");
+  fireEvent.click(screen.getByText("Do it."));
+  assert.ok(screen.getByLabelText("Definition (markdown)"));
+  fireEvent.change(title, { target: { value: "Changed" } });
   assert.ok(screen.getByLabelText("History"), "History sits in the header");
   fireEvent.click(screen.getByLabelText("Back to FEAT-1"));
   assert.ok(await screen.findByText("Discard your edits?"));

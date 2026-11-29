@@ -13,7 +13,7 @@ import { pendingUploads } from "../pending-uploads.ts";
 import { type PressState, SPACE, Tab, TYPE, WEIGHT } from "../ui.tsx";
 import { useUpload } from "../upload.ts";
 import { useWidth } from "../remembered.ts";
-import { asTextArea, fitHeight, listenForFiles, pickFiles, sizeOf, type DomKeyEvent, type DomTextArea, type WebFile } from "../web.ts";
+import { asTextArea, fitHeight, hasTextSelection, listenForFiles, pickFiles, roomInScroller, sizeOf, type DomKeyEvent, type DomTextArea, type WebFile } from "../web.ts";
 import { UploadProgress } from "./AttachmentList.tsx";
 
 /** Wide enough for the source and a live preview side by side. */
@@ -71,6 +71,8 @@ export function MarkdownEditor({
   previewOf,
   previewBody,
   showPreviewRef,
+  startInPreview = false,
+  fitInView = false,
 }: {
   theme: PluginTheme;
   caps: Caps;
@@ -108,6 +110,10 @@ export function MarkdownEditor({
   previewBody?: ReactNode;
   /** Set to a function that switches to Preview. */
   showPreviewRef?: MutableRefObject<(() => void) | null>;
+  /** Open on the Preview tab rather than Write (the Task panel shows the definition before editing it). */
+  startInPreview?: boolean;
+  /** Grow with the text only until the surrounding scroll view is full, then scroll inside (web; keeps what's under it, like Save, on screen). */
+  fitInView?: boolean;
 }) {
   const { colors } = theme;
   const input = useRef<TextInput | null>(null);
@@ -117,9 +123,11 @@ export function MarkdownEditor({
   latest.current = { value, onChange };
   // Before paint, so a wide editor opens side by side instead of stacked for a frame.
   const { width, ref: box, onLayout } = useWidth(null);
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(startInPreview);
   if (showPreviewRef) showPreviewRef.current = () => setPreview(true);
   const [contentHeight, setContentHeight] = useState(0);
+  const previewBox = useRef<ScrollView | null>(null);
+  const [previewMax, setPreviewMax] = useState<number | null>(null);
   const uploads = useUpload(owner);
 
   /** The current text and selection: from the DOM on web (always fresh), else as last reported. */
@@ -258,8 +266,16 @@ export function MarkdownEditor({
     if (fill) return;
     const area = asTextArea(input.current);
     const needed = area ? fitHeight(area) : null;
-    if (needed !== null) setContentHeight(needed);
+    const room = fitInView ? roomInScroller(area) : null;
+    if (needed !== null) setContentHeight(room === null ? needed : Math.min(needed, Math.max(minHeight, room)));
   }, [value, width, fill, sideBySide, showPreview]);
+  // The tabbed preview stops where the text box would: when the scroll view around it is full.
+  useLayoutEffect(() => {
+    if (!fitInView || !showPreview || sideBySide) return;
+    const view = previewBox.current as { getScrollableNode?: () => unknown } | null;
+    const room = roomInScroller(view?.getScrollableNode?.() ?? view);
+    setPreviewMax(room === null ? null : Math.max(minHeight, room));
+  }, [value, width, fitInView, sideBySide, showPreview, minHeight]);
   const toolbar = caps.compact ? COMPACT_TOOLBAR : DESKTOP_TOOLBAR;
   const big = caps.compact;
   const fontSize = big ? TYPE.body : TYPE.row;
@@ -348,9 +364,16 @@ export function MarkdownEditor({
           </ScrollView>
         </View>
       ) : showPreview ? (
-        <View style={{ minHeight, borderWidth: 1, borderColor: colors.border, borderRadius: 6, padding: SPACE.md, flex: fill ? 1 : undefined }}>
-          {previewBody ?? <PreviewBody theme={theme} value={previewOf ? previewOf(value) : value} owner={owner} files={files} />}
-        </View>
+        // A click on the preview goes back to writing; links and chips claim their own press, and a click that ends a text selection is a copy.
+        <ScrollView
+          ref={previewBox}
+          style={{ minHeight, maxHeight: previewMax ?? undefined, borderWidth: 1, borderColor: colors.border, borderRadius: 6, ...(fill ? { flex: 1 } : { flexGrow: 0 }) }}
+          contentContainerStyle={{ flexGrow: 1 }}
+        >
+          <Pressable onPress={() => hasTextSelection() || setPreview(false)} style={{ flexGrow: 1, padding: SPACE.md }}>
+            {previewBody ?? <PreviewBody theme={theme} value={previewOf ? previewOf(value) : value} owner={owner} files={files} />}
+          </Pressable>
+        </ScrollView>
       ) : (
         source
       )}
