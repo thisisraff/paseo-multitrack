@@ -1,6 +1,6 @@
 {
   "name": "paseo-multitrack",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A board that runs coding agents through your workflows. Each kind of work gets a track of steps (agents, commands, your approvals), and every task follows it and stops where you tell it to.",
   "keywords": [
     "paseo",
