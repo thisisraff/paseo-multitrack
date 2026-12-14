@@ -133,7 +133,7 @@ function Reader({
     <>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.xs, paddingHorizontal: compact ? SPACE.sm : SPACE.lg, paddingTop: SPACE.sm }}>
         {at >= 0 && open.length > 1 ? <IconButton theme={theme} icon="ChevronLeft" bare hint="Previous suggestion" onPress={() => go(-1)} /> : <View style={{ width: SPACE.md }} />}
-        <Text style={{ color: colors.foregroundMuted, fontSize: TYPE.meta }}>{at >= 0 && open.length > 1 ? `Suggested follow-up ${at + 1} of ${open.length}` : "Suggested follow-up"}</Text>
+        <Text style={{ color: colors.foregroundMuted, fontSize: TYPE.meta }}>{`Suggested follow-up #${suggestion.id}${at >= 0 && open.length > 1 ? ` · ${at + 1} of ${open.length}` : ""}`}</Text>
         {at >= 0 && open.length > 1 ? <IconButton theme={theme} icon="ChevronRight" bare hint="Next suggestion" onPress={() => go(1)} /> : null}
         <View style={{ flex: 1 }} />
         <IconButton theme={theme} icon="X" bare hint="Close" onPress={() => onRead(null)} />

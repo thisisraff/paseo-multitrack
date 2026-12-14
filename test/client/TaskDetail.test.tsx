@@ -161,13 +161,13 @@ test("open suggested follow-ups are listed as cards, without File or Dismiss of 
     suggestion(3, "Rename the step", { state: "filed", filedTaskId: "tsk_20", filedTaskKey: "FEAT-20", filedOpenable: true }),
   ]);
   assert.ok(await screen.findByText("Retry imports"));
-  assert.ok(screen.getByText("Quick fix · Retry imports: why it matters."));
+  assert.ok(screen.getByText("#1 · Quick fix · Retry imports: why it matters."));
   assert.ok(screen.getByLabelText("Read “Retry imports”"));
   assert.ok(!screen.queryByText("File"), "filed from the reader, once read");
   assert.ok(!screen.queryByLabelText("Dismiss “Retry imports”"));
   assert.ok(!screen.queryByText("Tidy logs"), "folded");
   fireEvent.click(screen.getByLabelText("2 filed or dismissed"));
-  assert.ok(screen.getByText("Tidy logs"));
+  assert.ok(screen.getByText("#2 Tidy logs"));
   assert.ok(screen.getByText("Filed FEAT-20"));
 });
 
@@ -207,10 +207,10 @@ test("a suggestion's row opens it to read in full, with the others a step away",
     suggestion(2, "Tidy logs"),
   ]);
   // The row's preview is plain text, not the markdown's syntax.
-  assert.ok(await screen.findByText("Quick fix · Why Imports fail once in ten."));
+  assert.ok(await screen.findByText("#1 · Quick fix · Why Imports fail once in ten."));
   fireEvent.click(screen.getByLabelText("Read “Retry imports”"));
   const reader = within(await screen.findByRole("dialog"));
-  assert.ok(reader.getByText("Suggested follow-up 1 of 2"));
+  assert.ok(reader.getByText("Suggested follow-up #1 · 1 of 2"));
   assert.ok(reader.getByText("Files as a Quick fix task"));
   assert.ok(reader.getByText("Why"));
   assert.ok(reader.getByText("once"));
