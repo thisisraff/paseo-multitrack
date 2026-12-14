@@ -45,7 +45,7 @@ export function withCallerToken(request: { config: AgentSessionConfig; env?: Rec
 
 // Kept by hand because Paseo's plugin compiler rejects imports outside client/, server/ and
 // shared/, package.json included. test/mcp.test.ts holds it to package.json's version.
-export const PLUGIN_VERSION = "1.0.0";
+export const PLUGIN_VERSION = "1.0.1";
 // Kept by hand for the same reason; test/package.test.ts holds it to paseo-plugin.json's id.
 export const PLUGIN_ID = "multitrack";
 
