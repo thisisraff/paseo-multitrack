@@ -83,9 +83,9 @@ function OpenSuggestion({ suggestion, theme, onRead }: { suggestion: SuggestionV
     >
       <View style={{ flex: 1, minWidth: 0, gap: SPACE.xs }}>
         <Text style={{ color: colors.foreground, fontSize: compact ? TYPE.body : TYPE.row, fontWeight: WEIGHT.medium }}>{suggestion.title}</Text>
-        {/* Plain text on one run of lines: the description's own headings and line breaks would waste the two lines. */}
+        {/* The number first: it's what agents call the suggestion by. Plain text on one run of lines: the description's own headings and line breaks would waste the two lines. */}
         <Text style={{ color: colors.foregroundMuted, fontSize: TYPE.meta }} numberOfLines={2}>
-          {[track?.name, plainText(suggestion.description).replace(/\s+/g, " ").trim()].filter(Boolean).join(" · ")}
+          {[`#${suggestion.id}`, track?.name, plainText(suggestion.description).replace(/\s+/g, " ").trim()].filter(Boolean).join(" · ")}
         </Text>
       </View>
       <Icon name="Maximize2" size={14} color={lit ? colors.foreground : colors.foregroundMuted} />
@@ -103,7 +103,7 @@ function ClosedSuggestion({ suggestion, theme, onOpenTask, onRead }: { suggestio
     // Padded as the open cards are, so its fill ends where they end and its text starts where theirs does.
     <View {...row} style={{ flexDirection: "row", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap", paddingHorizontal: SPACE.md, paddingVertical: SPACE.xs, borderRadius: 6, backgroundColor: lit ? theme.colors.surface2 : "transparent" }}>
       <Pressable {...press} style={{ flexShrink: 1 }} accessibilityRole="button" accessibilityLabel={`Read “${suggestion.title}”`} onPress={onRead}>
-        <Text style={muted}>{suggestion.title}</Text>
+        <Text style={muted}>{`#${suggestion.id} ${suggestion.title}`}</Text>
       </Pressable>
       {filed && taskId && suggestion.filedOpenable && onOpenTask ? (
         <LinkButton theme={theme} label={filed} onPress={() => onOpenTask(taskId)} />
