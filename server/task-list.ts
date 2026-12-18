@@ -1,4 +1,6 @@
 import type { PullRequest } from "../shared/pull-request.ts";
+import { reasonLabel } from "../shared/reason-label.ts";
+import { timeAgo } from "../shared/time.ts";
 import { taskMatcher } from "../shared/task-search.ts";
 import { stepLabel, DONE, matchTrack, trackChoices, type TrackSource } from "../shared/tracks.ts";
 import type { Store } from "./store.ts";
@@ -61,6 +63,45 @@ export function listTaskRows(store: Store, tracks: TrackSource, filter: TaskList
     };
   });
   return { rows, total: matches.length };
+}
+
+export interface NeedsYouRow {
+  key: string;
+  title: string;
+  trackName: string;
+  stepName: string;
+  projectName: string;
+  /** The Needs you row's label: Approval, Question, Failed… */
+  reason: string;
+  /** How long the ball has waited on you ("3h ago"), when known. */
+  waited: string | null;
+  /** The pending questions. */
+  questions: number;
+  pr: PullRequest | null;
+  parked: boolean;
+}
+
+/** The board's Needs you as list_needs_you shows it, through the same funnel as the sidebar (`needsYouCards`), so they can't disagree. */
+export function listNeedsYouRows(store: Store, tracks: TrackSource, filter: { projectPath: string | null; includeParked: boolean }): NeedsYouRow[] {
+  const projectPath = filter.projectPath === null ? null : trimSlash(filter.projectPath);
+  return store
+    .needsYouCards(filter.includeParked)
+    .filter((t) => projectPath === null || trimSlash(t.projectPath) === projectPath)
+    .map((t) => {
+      const track = tracks.find(t.trackId);
+      return {
+        key: t.key,
+        title: t.title,
+        trackName: track?.name ?? t.trackId,
+        stepName: stepLabel(track, t.stepId),
+        projectName: t.projectName,
+        reason: reasonLabel(t, track) ?? t.ball.reason,
+        waited: timeAgo(t.ball.since),
+        questions: t.ball.questions.length,
+        pr: t.pr,
+        parked: t.parked,
+      };
+    });
 }
 
 function stepFilter(tracks: TrackSource, step: string | undefined): (stepId: string) => boolean {

@@ -9,7 +9,7 @@ import { KEY_HINT, toSuggestionLine, type McpToolHandlers } from "./mcp.ts";
 import { callerLabel, callerProject, callerRole, drivenSession, resolveCaller, type OriginPaseo } from "./origin.ts";
 import { ArchiveRefusedError, DefinitionConflictError, type Store, type SuggestionCheck } from "./store.ts";
 import { StartRefusedError, type Workflow } from "./workflow.ts";
-import { listTaskRows } from "./task-list.ts";
+import { listNeedsYouRows, listTaskRows } from "./task-list.ts";
 
 /** What agents' multitrack tools do to the board, for the MCP server in mcp.ts. */
 export function taskToolHandlers(deps: {
@@ -177,6 +177,12 @@ export function taskToolHandlers(deps: {
       const project = all ? null : await callerProject({ store, paseo: deps.paseo(), agentId, project: input.project });
       const { rows, total } = listTaskRows(store, tracks, { ...input, projectPath: project?.path ?? null });
       return { scope: { projectName: project?.name ?? null, fellBack: !all && !project }, rows, total };
+    },
+    listNeedsYou: async (agentId, input) => {
+      const all = input.project?.toLowerCase() === "all";
+      const project = all ? null : await callerProject({ store, paseo: deps.paseo(), agentId, project: input.project });
+      const rows = listNeedsYouRows(store, tracks, { projectPath: project?.path ?? null, includeParked: input.includeParked });
+      return { scope: { projectName: project?.name ?? null, fellBack: !all && !project }, rows };
     },
   };
 }

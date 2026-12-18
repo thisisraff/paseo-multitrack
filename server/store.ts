@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
-import { isParked, needsYouNow, taskBall, type AgentState, type AgentWait, type Outcome, type OutcomeKind, type Park, type ReplyTo, type WaitKind, type WaitPrompt, type WaitRequest, type BallRequest } from "../shared/ball.ts";
+import { isParked, needsYouNow, taskBall, waitsOnYou, type AgentState, type AgentWait, type Outcome, type OutcomeKind, type Park, type ReplyTo, type WaitKind, type WaitPrompt, type WaitRequest, type BallRequest } from "../shared/ball.ts";
 import { refUrl, rewriteRefs } from "../shared/attachment-refs.ts";
 import { conflictVerdict } from "../shared/change-request-prompt.ts";
 import { TASK_NOT_FOUND } from "../shared/errors.ts";
@@ -1263,12 +1263,12 @@ export class Store {
   }
 
   /**
-   * The tasks under Needs you, parked ones left out (`needs-you.list`, the sidebar's popover), newest first: the board's
+   * The tasks under Needs you, parked ones left out unless asked (`needs-you.list`, the sidebar's popover; `list_needs_you`), newest first: the board's
    * funnel over live tasks only, since a settled one never needs you.
    */
-  needsYouCards(): CardView[] {
+  needsYouCards(includeParked = false): CardView[] {
     return this.views(this.all<TaskRow>(`select * from tasks where ${LIVE} order by updated_at desc`, DONE.id))
-      .filter(needsYouNow)
+      .filter(includeParked ? waitsOnYou : needsYouNow)
       .map(toCard);
   }
 

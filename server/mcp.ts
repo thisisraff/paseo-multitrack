@@ -11,10 +11,10 @@ import { MAX_SUGGESTIONS, readSuggestions, TITLE_MAX, type SuggestionView } from
 import { parseTaskRef, type TaskRef } from "../shared/task-key.ts";
 import { DEFAULT_TRACK_ID, defaultTrack, matchTrack, trackChoices, type TrackSource } from "../shared/tracks.ts";
 import type { Store, SuggestionCheck } from "./store.ts";
-import type { TaskListRow } from "./task-list.ts";
+import type { NeedsYouRow, TaskListRow } from "./task-list.ts";
 
 // A minimal MCP server (streamable HTTP, JSON responses only). Every Paseo agent gets
-// create_task, get_task, list_tasks, update_task, archive_task and start_task; task agents (in a task's workspace) also get
+// create_task, get_task, list_tasks, list_needs_you, update_task, archive_task and start_task; task agents (in a task's workspace) also get
 // report_outcome and attach_file. Agents
 // identify themselves with the caller token in their URL, bound to their agent id when their
 // session opens, or else with an x-agent-id header that Claude fills from the PASEO_AGENT_ID
@@ -55,7 +55,7 @@ export const PLUGIN_ID = "multitrack";
  * URLs without a scope predate scopes and belong to task agents.
  */
 export type McpScope = "task" | "session";
-const SHARED_TOOLS = ["create_task", "get_task", "list_tasks", "update_task", "archive_task", "start_task"];
+const SHARED_TOOLS = ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task"];
 const SCOPE_TOOLS: Record<McpScope, readonly string[]> = {
   task: [...SHARED_TOOLS, "report_outcome", "attach_file"],
   session: SHARED_TOOLS,
@@ -142,6 +142,21 @@ const LIST_TASKS_TOOL = {
 /** Agents may change other tasks, but only on the developer's word: nothing in code enforces it. */
 const NOT_YOURS =
   "Edit or archive a task that isn't yours only when the developer asks; in automated workflow steps, suggest the change in your reported outcome instead.";
+
+const LIST_NEEDS_YOU_TOOL = {
+  name: "list_needs_you",
+  description:
+    "List the tasks waiting on the developer, as the board's Needs you shows them, newest first, one short line each " +
+    "(key, title, track › step, why it waits: Approval, Question, Failed…, how long it has waited, pending questions, PR). " +
+    "Read-only: it changes nothing. Archived tasks never show; parked ones only with `include_parked`.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      project: { type: "string", description: "Project root path or name, or `all`. Defaults to this session's project." },
+      include_parked: { type: "boolean", description: "Also list the tasks the developer parked (default false)." },
+    },
+  },
+};
 
 const UPDATE_TASK_TOOL = {
   name: "update_task",
@@ -323,6 +338,12 @@ export interface TaskListInput {
   limit: number;
 }
 
+/** What list_needs_you tells an agent; `scope` as in TaskList. */
+export interface NeedsYouList {
+  scope: TaskList["scope"];
+  rows: NeedsYouRow[];
+}
+
 /** What list_tasks tells an agent. `projectName` is null when every project is listed; `fellBack` when that's because the caller's project couldn't be told. */
 export interface TaskList {
   scope: { projectName: string | null; fellBack: boolean };
@@ -352,6 +373,8 @@ export interface McpToolHandlers {
   getTask(ref: string): TaskSummary | null;
   /** The board's tasks as list_tasks shows them. `agentId` (null without the header) only picks the default project. */
   listTasks(agentId: string | null, input: TaskListInput): Promise<TaskList>;
+  /** The board's Needs you as list_needs_you shows it. `agentId` (null without the header) only picks the default project. */
+  listNeedsYou(agentId: string | null, input: { project?: string; includeParked: boolean }): Promise<NeedsYouList>;
 }
 
 /** The `mcpServers` + `toolPolicy` fragment to put on an agent's config. */
@@ -433,7 +456,7 @@ export async function startMcpServer(store: Store, tracks: TrackSource, handlers
   }
 
   function toolsFor(scope: McpScope) {
-    return [createTaskTool(tracks), GET_TASK_TOOL, LIST_TASKS_TOOL, UPDATE_TASK_TOOL, ARCHIVE_TASK_TOOL, START_TASK_TOOL, ...TASK_TOOLS].filter((t) => SCOPE_TOOLS[scope].includes(t.name));
+    return [createTaskTool(tracks), GET_TASK_TOOL, LIST_TASKS_TOOL, LIST_NEEDS_YOU_TOOL, UPDATE_TASK_TOOL, ARCHIVE_TASK_TOOL, START_TASK_TOOL, ...TASK_TOOLS].filter((t) => SCOPE_TOOLS[scope].includes(t.name));
   }
 
   async function callTool(agentId: string | null, scope: McpScope, params: Record<string, unknown>) {
@@ -457,6 +480,16 @@ export async function startMcpServer(store: Store, tracks: TrackSource, handlers
       const input: TaskListInput = { project: arg("project"), step: arg("step"), track: arg("track"), text: arg("text"), limit };
       try {
         return text(formatTaskList(await handlers.listTasks(agentId, input), input));
+      } catch (err) {
+        return text(errorMessage(err), true);
+      }
+    }
+    if (params.name === "list_needs_you") {
+      if (args.include_parked !== undefined && typeof args.include_parked !== "boolean") return text("`include_parked` is a boolean.", true);
+      const project = typeof args.project === "string" && args.project.trim() ? args.project.trim() : undefined;
+      const includeParked = args.include_parked === true;
+      try {
+        return text(formatNeedsYou(await handlers.listNeedsYou(agentId, { project, includeParked }), includeParked));
       } catch (err) {
         return text(errorMessage(err), true);
       }
@@ -717,6 +750,25 @@ function formatTaskList(list: TaskList, input: TaskListInput): string {
     ].join("; ");
     lines.push(`No tasks match.${hidden ? ` ${hidden[0]!.toUpperCase()}${hidden.slice(1)}.` : ""}`);
   }
+  return lines.join("\n");
+}
+
+function formatNeedsYou(list: NeedsYouList, includeParked: boolean): string {
+  const { projectName, fellBack } = list.scope;
+  const lines = fellBack ? ["Couldn't tell which project this session belongs to, so this lists every project. Pass `project` to narrow it."] : [];
+  lines.push(`Needs you in ${projectName ?? "all projects"}${includeParked ? ", parked included" : ""}: ${list.rows.length}`);
+  for (const row of list.rows) {
+    lines.push(
+      `${row.key} “${row.title}”` +
+        (projectName === null ? ` · project ${row.projectName}` : "") +
+        ` · ${row.trackName} › ${row.stepName} · ${row.reason}` +
+        (row.waited ? ` · waiting ${row.waited}` : "") +
+        (row.questions ? ` · ${row.questions} question${row.questions === 1 ? "" : "s"} pending` : "") +
+        (row.pr ? ` · PR #${row.pr.number} (${row.pr.state})` : "") +
+        (row.parked ? " · parked" : ""),
+    );
+  }
+  if (list.rows.length === 0) lines.push(`Nothing waits on you.${includeParked ? "" : " Parked tasks aren't included (include_parked: true)."}`);
   return lines.join("\n");
 }
 
