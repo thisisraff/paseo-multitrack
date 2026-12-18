@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { startMcpServer, MCP_SERVER_NAME, type McpToolHandlers, type TaskList, type TaskSummary } from "../server/mcp.ts";
+import { startMcpServer, MCP_SERVER_NAME, type McpToolHandlers, type NeedsYouList, type TaskList, type TaskSummary } from "../server/mcp.ts";
 import { type TrackSource } from "../shared/tracks.ts";
 import { TrackRegistry } from "../server/tracks-registry.ts";
 import { Store, type SuggestionCheck } from "../server/store.ts";
@@ -42,7 +42,25 @@ const row = {
   updatedAt: "2026-10-12T14:03:27.000Z",
 };
 
-async function setup(tracks: TrackSource = builtinTracks, found: TaskSummary = summary, listed: TaskList = { scope: { projectName: "repo", fellBack: false }, rows: [row], total: 1 }) {
+const waiting = {
+  key: "FEAT-12",
+  title: "Retry imports",
+  trackName: "Feature",
+  stepName: "Plan",
+  projectName: "repo",
+  reason: "Approval",
+  waited: "3h ago",
+  questions: 0,
+  pr: { number: 42, url: "https://github.com/o/r/pull/42", state: "draft" as const },
+  parked: false,
+};
+
+async function setup(
+  tracks: TrackSource = builtinTracks,
+  found: TaskSummary = summary,
+  listed: TaskList = { scope: { projectName: "repo", fellBack: false }, rows: [row], total: 1 },
+  needsYou: NeedsYouList = { scope: { projectName: "repo", fellBack: false }, rows: [waiting] },
+) {
   const store = new Store(new DatabaseSync(":memory:"), tracks);
   const calls: unknown[] = [];
   // What the tracker answers to the next reports' suggested follow-ups; none means nothing to check.
@@ -91,6 +109,10 @@ async function setup(tracks: TrackSource = builtinTracks, found: TaskSummary = s
       calls.push(["list", agentId, input]);
       return listed;
     },
+    listNeedsYou: async (agentId, input) => {
+      calls.push(["needs-you", agentId, input]);
+      return needsYou;
+    },
   };
   const logs: string[] = [];
   const mcp = await startMcpServer(store, tracks, handlers, (line) => logs.push(line));
@@ -108,7 +130,9 @@ async function setup(tracks: TrackSource = builtinTracks, found: TaskSummary = s
     rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_task", arguments: args } }, agentId, url);
   const listTasks = async (args: unknown, agentId?: string) =>
     (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_tasks", arguments: args } }, agentId, sessionUrl)).json.result as { isError: boolean; content: { text: string }[] };
-  return { store, mcp, calls, checks, logs, rpc, server, sessionUrl, createTask, listTasks };
+  const listNeedsYou = async (args: unknown, agentId?: string) =>
+    (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_needs_you", arguments: args } }, agentId, sessionUrl)).json.result as { isError: boolean; content: { text: string }[] };
+  return { store, mcp, calls, checks, logs, rpc, server, sessionUrl, createTask, listTasks, listNeedsYou };
 }
 
 test("speaks enough MCP for a client to list and call tools", async (t) => {
@@ -121,7 +145,7 @@ test("speaks enough MCP for a client to list and call tools", async (t) => {
   assert.equal(init.json.result.serverInfo.version, version, "bump PLUGIN_VERSION in server/mcp.ts with package.json");
   assert.equal((await rpc({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
   const tools = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.deepEqual(tools.json.result.tools.map((t: { name: string }) => t.name), ["create_task", "get_task", "list_tasks", "update_task", "archive_task", "start_task", "report_outcome", "attach_file"]);
+  assert.deepEqual(tools.json.result.tools.map((t: { name: string }) => t.name), ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task", "report_outcome", "attach_file"]);
 
   const call = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report_outcome", arguments: { kind: "done", message: "Plan" } } }, "agent-1");
   assert.equal(call.json.result.isError, false);
@@ -386,13 +410,13 @@ test("requests without the secret are refused", async (t) => {
 test("port and secret survive a restart", async () => {
   const { store, mcp, server } = await setup();
   await mcp.close();
-  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
+  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
   assert.equal(again.attachmentFor("task").mcpServers[MCP_SERVER_NAME]!.url, server.url);
   await again.close();
 });
 
 test("a plugin disposed while the MCP server starts doesn't take the port with it", async (t) => {
-  const noop: McpToolHandlers = { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) };
+  const noop: McpToolHandlers = { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) };
   const dir = mkdtempSync(join(tmpdir(), "wt-mcp-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "tracker.db");
@@ -423,7 +447,7 @@ test("the port is still reclaimed when the previous instance lets go of it a mom
   const port = (holder.address() as AddressInfo).port;
   store.setMeta("mcp.port", String(port));
   setTimeout(() => holder.close(), 50);
-  const mcp = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
+  const mcp = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
   await mcp.close();
   assert.equal(store.meta("mcp.port"), String(port));
 });
@@ -445,7 +469,7 @@ test("other agents see every tool but report_outcome and attach_file, and only t
   t.after(() => mcp.close());
   const tools = async (url: string) => (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "agent-1", url)).json.result.tools as { name: string; description: string }[];
   const names = async (url: string) => (await tools(url)).map((t) => t.name);
-  const shared = ["create_task", "get_task", "list_tasks", "update_task", "archive_task", "start_task"];
+  const shared = ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task"];
   assert.deepEqual(await names(sessionUrl), shared);
   assert.deepEqual(await names(server.url.replace("&scope=task", "")), [...shared, "report_outcome", "attach_file"], "unscoped URLs are task URLs");
   assert.deepEqual(mcp.attachmentFor("session").toolPolicy.preapproved.map((p) => p.tool), shared);
@@ -772,6 +796,44 @@ test("get_task says when a task is archived, and still shows its card", async (t
   assert.ok(text.includes("Imports fail on 429s."));
 });
 
+test("list_needs_you passes the project and include_parked on, and needs no agent id", async (t) => {
+  const { mcp, calls, listNeedsYou } = await setup();
+  t.after(() => mcp.close());
+  assert.equal((await listNeedsYou({}, "agent-1")).isError, false);
+  assert.equal((await listNeedsYou({ project: " all ", include_parked: true })).isError, false);
+  assert.deepEqual(calls, [
+    ["needs-you", "agent-1", { project: undefined, includeParked: false }],
+    ["needs-you", null, { project: "all", includeParked: true }],
+  ]);
+  assert.equal((await listNeedsYou({ include_parked: "yes" }, "agent-1")).isError, true);
+});
+
+test("list_needs_you answers with a header and one line per task: reason, wait, questions and PR", async (t) => {
+  const asking = { ...waiting, key: "BUG-7", title: "Crash on start", trackName: "Bug fix", stepName: "Diagnose", reason: "Question", waited: "just now", questions: 2, pr: null, parked: true };
+  const { mcp, listNeedsYou } = await setup(builtinTracks, summary, undefined, { scope: { projectName: "repo", fellBack: false }, rows: [waiting, asking] });
+  t.after(() => mcp.close());
+  assert.equal(
+    (await listNeedsYou({ include_parked: true }, "agent-1")).content[0]!.text,
+    "Needs you in repo, parked included: 2\n" +
+      "FEAT-12 “Retry imports” · Feature › Plan · Approval · waiting 3h ago · PR #42 (draft)\n" +
+      "BUG-7 “Crash on start” · Bug fix › Diagnose · Question · waiting just now · 2 questions pending · parked",
+  );
+});
+
+test("list_needs_you names each row's project across projects, and says when nothing waits on you", async (t) => {
+  const { mcp, listNeedsYou } = await setup(builtinTracks, summary, undefined, { scope: { projectName: null, fellBack: true }, rows: [{ ...waiting, waited: null, questions: 1, pr: null }] });
+  t.after(() => mcp.close());
+  assert.equal(
+    (await listNeedsYou({})).content[0]!.text,
+    "Couldn't tell which project this session belongs to, so this lists every project. Pass `project` to narrow it.\n" +
+      "Needs you in all projects: 1\n" +
+      "FEAT-12 “Retry imports” · project repo · Feature › Plan · Approval · 1 question pending",
+  );
+  const empty = await setup(builtinTracks, summary, undefined, { scope: { projectName: "repo", fellBack: false }, rows: [] });
+  t.after(() => empty.mcp.close());
+  assert.equal((await empty.listNeedsYou({}, "agent-1")).content[0]!.text, "Needs you in repo: 0\nNothing waits on you. Parked tasks aren't included (include_parked: true).");
+});
+
 test("list_tasks marks archived rows", async (t) => {
   const { mcp, listTasks } = await setup(builtinTracks, summary, { scope: { projectName: "repo", fellBack: false }, rows: [{ ...row, archived: true }], total: 1 });
   t.after(() => mcp.close());
@@ -879,7 +941,7 @@ test("a caller token still names its agent after the MCP server restarts on the 
   store.bindCallerToken("tok-1", "codex-1");
   await mcp.close();
   const seen: (string | null)[] = [];
-  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async (agentId) => (seen.push(agentId), { id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
+  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async (agentId) => (seen.push(agentId), { id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
   await fetch(`${sessionUrl}&caller=tok-1`, { method: "POST", headers: { "content-type": "application/json", "x-agent-id": "${PASEO_AGENT_ID}" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_task", arguments: { title: "Retry imports", description: "x" } } }) });
   await again.close();
   assert.deepEqual(seen, ["codex-1"]);

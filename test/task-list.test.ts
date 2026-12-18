@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { Store } from "../server/store.ts";
-import { listTaskRows, type TaskListFilter } from "../server/task-list.ts";
+import { listNeedsYouRows, listTaskRows, type TaskListFilter } from "../server/task-list.ts";
 import { builtinTracks } from "./fixtures/templates.ts";
 
 function setup() {
@@ -115,4 +115,56 @@ test("archived tasks are hidden by default, in a named step and with all; step a
   assert.ok(list({ step: "Archived" }).rows.every((r) => r.archived));
   assert.equal(list().rows[0]!.archived, false);
   assert.throws(() => list({ step: "nope" }), /, Decide, Explore; or all, or archived\./);
+});
+
+test("listNeedsYouRows lists the board's Needs you with each task's reason label, wait and pending questions", () => {
+  const { store, add } = setup();
+  const finished = (title: string, agentId: string, project?: string) => {
+    const task = add(title, { step: "build", ...(project ? { project } : {}) });
+    store.attachAgent({ taskId: task.id, agentId, stepId: "build", role: "step", title: "Build", state: "finished" });
+    return task;
+  };
+  const gated = finished("Gated", "g");
+  store.setOutcome("g", { kind: "done", message: "Built" });
+  store.setGate(gated.id, "approval", "Waiting for approval");
+  finished("Asking", "q");
+  const question = { text: "Merge or overwrite?", recommended: null, options: [] };
+  store.setOutcome("q", { kind: "question", message: "Two questions", questions: [question, { ...question, text: "Keep the cache?" }] });
+  const failed = add("Failed", { step: "build" });
+  store.attachAgent({ taskId: failed.id, agentId: "x", stepId: "build", role: "step", title: "Build", state: "failed" });
+  add("Untouched");
+
+  const rows = listNeedsYouRows(store, builtinTracks, { projectPath: null, includeParked: false });
+  assert.deepEqual(
+    rows.map((r) => [r.title, r.reason, r.questions]),
+    [["Failed", "Failed", 0], ["Asking", "Question", 2], ["Gated", "Approval", 0]],
+  );
+  const row = rows.find((r) => r.title === "Gated")!;
+  assert.deepEqual(
+    { key: row.key, trackName: row.trackName, stepName: row.stepName, projectName: row.projectName, pr: row.pr, parked: row.parked },
+    { key: gated.key, trackName: "Feature", stepName: "Build", projectName: "app", pr: null, parked: false },
+  );
+  assert.ok(row.waited, "how long it has waited");
+  assert.deepEqual(new Set(rows.map((r) => r.key)), new Set(store.needsYouCards().map((t) => t.key)), "the same tasks as the board's Needs you");
+});
+
+test("listNeedsYouRows keeps the project's tasks, leaves out archived ones, and parked ones unless asked", () => {
+  const { store, add } = setup();
+  const finished = (title: string, agentId: string, project?: string) => {
+    const task = add(title, { step: "build", ...(project ? { project } : {}) });
+    store.attachAgent({ taskId: task.id, agentId, stepId: "build", role: "step", title: "Build", state: "finished" });
+    return task;
+  };
+  finished("App card", "a");
+  finished("Docs card", "d", "docs");
+  const parked = finished("Parked", "p");
+  store.parkTask(parked.id, store.getTask(parked.id).ball);
+  store.archiveTask(finished("Archived", "z").id, "you");
+
+  const titles = (projectPath: string | null, includeParked = false) => listNeedsYouRows(store, builtinTracks, { projectPath, includeParked }).map((r) => r.title);
+  assert.deepEqual(titles("/Users/me/app"), ["App card"]);
+  assert.deepEqual(titles("/Users/me/docs/"), ["Docs card"]);
+  assert.deepEqual(new Set(titles(null)), new Set(["App card", "Docs card"]));
+  assert.deepEqual(new Set(titles("/Users/me/app", true)), new Set(["App card", "Parked"]));
+  assert.equal(listNeedsYouRows(store, builtinTracks, { projectPath: null, includeParked: true }).find((r) => r.title === "Parked")!.parked, true);
 });

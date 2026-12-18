@@ -16,7 +16,7 @@ A tool list can't change once an agent exists, so a task workspace can't tell an
 1. **The caller token.** When Paseo creates an agent with the tracker attached, Multitrack adds a fresh `caller` parameter to its MCP URL and puts the same token in the agent's environment; the session-open hook binds it to the agent's id. A call whose URL carries a bound token is that agent's, whatever else it sends.
 2. **The `x-agent-id` header**, filled from `PASEO_AGENT_ID` by providers that expand environment variables in headers (Claude). It only names a session that has no bound token, so one agent can't act as another. Codex sends it unexpanded, which counts as no id.
 
-A call with neither can read (`get_task`, `list_tasks`) but changes nothing.
+A call with neither can read (`get_task`, `list_tasks`, `list_needs_you`) but changes nothing.
 
 Who the caller is matters for filing and starting work:
 
@@ -75,6 +75,17 @@ Lists the board's tasks, newest-updated first, one short line each (key, title, 
 **What it changes.** Nothing. Without a caller identity it only can't pick the default project.
 
 **What it refuses.** An unknown step, track or project, a `limit` that isn't a number, and a `column` argument (the parameter is `step` now).
+
+## `list_needs_you`
+
+Lists the tasks waiting on the developer, as the board's Needs you shows them (the same filter as the sidebar's `needs-you.list`), newest first, one short line each: key, title, track and step, the Needs you label (Approval, Question, Tests & QA, Failed…), how long it has waited, the number of pending questions, and the PR. Archived tasks never show.
+
+- `project`: a project root path or name, or `all`. Defaults to the caller's project; when that can't be told, every project is listed and the reply says so.
+- `include_parked`: also list parked tasks, marked parked. Default false.
+
+**What it changes.** Nothing. Without a caller identity it only can't pick the default project.
+
+**What it refuses.** An unknown project, and an `include_parked` that isn't a boolean.
 
 ## `update_task`
 
