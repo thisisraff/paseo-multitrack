@@ -211,3 +211,16 @@ test("list_tasks says who closed a Done task, until the developer moves it back;
   await close("scout", task.key, { outcome: "Use Postgres" });
   assert.equal(closedOf(task.id), "Closed by Scout: Use Postgres");
 });
+
+test("a closed task keeps its line when it moves to another track's Done, and drops it once it's moved out and finished again", async () => {
+  const { store, workflow, gateway, card, close } = setup();
+  const task = card();
+  await close("scout", task.key);
+  store.moveTask(task.id, "done", "you", "spike");
+  store.moveTask(task.id, "done", "you", "feature");
+  assert.equal(store.closedLine(task.id), "Closed by Scout: Use SQLite");
+  store.moveTask(task.id, "decide", "you", "research");
+  await workflow.completeHumanStep(gateway, task.id);
+  assert.equal(store.getTask(task.id).stepId, "done");
+  assert.equal(store.closedLine(task.id), null);
+});
