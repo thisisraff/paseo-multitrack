@@ -5,7 +5,7 @@ import type { Store, TaskOrigin } from "./store.ts";
 /** The slice of `PaseoApi` needed to place a session in a project. */
 export interface OriginPaseo {
   agents: { ref(agentId: string): { refresh(): Promise<{ agent: AgentSnapshot } | null> } };
-  workspaces: { ref(workspaceId: string): { refresh(): Promise<{ projectRootPath: string } | null> } };
+  workspaces: { ref(workspaceId: string): { refresh(): Promise<{ projectRootPath: string; title?: string | null } | null> } };
   projects: { list(): Promise<{ projects: readonly { projectRootPath: string; projectDisplayName: string }[] }> };
 }
 
@@ -172,6 +172,21 @@ export async function drivenSession(input: { store: Store; paseo: OriginPaseo | 
   return { ok: true, title: role.title };
 }
 
+/** The label the paseo-bots plugin puts on every chat of a bot, carrying the bot's id (`BOT_LABEL` there). */
+const BOT_LABEL = "paseo-bots.bot";
+
+/**
+ * The bot whose chat `agentId` is, or null when it isn't one or Paseo can't describe it. A chat is titled after its
+ * first message; the bot's name is the title paseo-bots keeps on the workspace the chat is in.
+ */
+export async function botOf(paseo: OriginPaseo | null, agentId: string): Promise<{ id: string; name: string } | null> {
+  const snapshot = await agentSnapshot(paseo, agentId);
+  const id = snapshot?.labels?.[BOT_LABEL];
+  if (!paseo || !snapshot || !id) return null;
+  const workspace = snapshot.workspaceId ? await paseo.workspaces.ref(snapshot.workspaceId).refresh().catch(() => null) : null;
+  return { id, name: workspace?.title || snapshot.title || `bot ${id}` };
+}
+
 async function agentSnapshot(paseo: OriginPaseo | null, agentId: string): Promise<AgentSnapshot | null> {
   return paseo ? ((await paseo.agents.ref(agentId).refresh().catch(() => null))?.agent ?? null) : null;
 }
@@ -218,6 +233,6 @@ function describe(projects: readonly Project[]): string {
   return projects.map((p) => `${p.projectDisplayName} (${p.projectRootPath})`).join(", ");
 }
 
-function trimSlash(path: string): string {
+export function trimSlash(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }

@@ -70,6 +70,8 @@ function setup(tracks: TrackSource<PromptedTrack> = builtinTracks) {
       return pr;
     },
     startFirstStep: (taskId, opts) => workflow.startFirstStep(gateway, taskId, opts),
+    leads: () => ({}),
+    closeResearch: async () => { throw new Error("unused"); },
     reportOutcome: () => null,
     log: () => {},
   });
@@ -183,7 +185,7 @@ test("a task moved to Done while the caller is being looked up isn't edited", as
     ...base,
     agents: { ref: (id) => ({ refresh: async () => { store.moveTask(task.id, "done"); return base.agents.ref(id).refresh(); } }) },
   };
-  const handlers = taskToolHandlers({ store, tracks: builtinTracks, attachments, paseo: () => paseo, adoptablePr: async () => { throw new Error("unused"); }, startFirstStep: async () => { throw new Error("unused"); }, reportOutcome: () => null, log: () => {} });
+  const handlers = taskToolHandlers({ store, tracks: builtinTracks, attachments, paseo: () => paseo, adoptablePr: async () => { throw new Error("unused"); }, startFirstStep: async () => { throw new Error("unused"); }, leads: () => ({}), closeResearch: async () => { throw new Error("unused"); }, reportOutcome: () => null, log: () => {} });
   await assert.rejects(handlers.updateTask("s1", { task: task.key, title: "x" }), /is Done/);
   assert.equal(store.getTask(task.id).title, "Playlist import");
 });
@@ -307,7 +309,7 @@ test("a start that fails still files the task and says why", async () => {
 test("a start that throws for any reason other than a refusal is reported as failed, with the task left in Backlog", async () => {
   const { store, attachments } = setup();
   const paseo = fakePaseo({ s1: { title: "Debug imports", cwd: "/repo" } });
-  const handlers = taskToolHandlers({ store, tracks: builtinTracks, attachments, paseo: () => paseo, adoptablePr: async () => { throw new Error("unused"); }, startFirstStep: async () => { throw new Error("Paseo unreachable"); }, reportOutcome: () => null, log: () => {} });
+  const handlers = taskToolHandlers({ store, tracks: builtinTracks, attachments, paseo: () => paseo, adoptablePr: async () => { throw new Error("unused"); }, startFirstStep: async () => { throw new Error("Paseo unreachable"); }, leads: () => ({}), closeResearch: async () => { throw new Error("unused"); }, reportOutcome: () => null, log: () => {} });
   const filed = filedTask(await handlers.createTask("s1", { title: "Fix login", description: "It loops", track: "quick", start: true }));
   assert.deepEqual(filed.start, { status: "failed", stepName: "Build", message: "Paseo unreachable" });
   assert.equal(store.getTask(filed.id).stepId, "backlog");

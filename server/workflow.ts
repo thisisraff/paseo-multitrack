@@ -167,6 +167,14 @@ export function endedTurn(state: AgentState, error: string | null): TurnOutcome 
   return null;
 }
 
+/** A bot's close of a research task: who (the bot's name and the chat it called from), and the outcome it gives. */
+export interface ResearchClose {
+  by: { name: string; agentId: string };
+  outcome: string;
+  /** The bot says the developer handed it this card; nothing in code can check that. */
+  handedOver: boolean;
+}
+
 /**
  * Moves tasks through their track: starts step agents, reads their reported outcomes,
  * holds approval gates, and advances on `done`.
@@ -1123,15 +1131,38 @@ export class Workflow {
     return this.store.getTask(task.id);
   }
 
-  /** You finished a human step (Tests & QA, Decide): the task follows the step's `done` route. */
-  async completeHumanStep(gateway: AgentGateway, taskId: string): Promise<TaskView> {
+  /**
+   * `close_research` (decision 18): a bot finishes a Research or Spike task's Decide, as Done with Decide does.
+   * Throws, changing nothing, unless that takes the task straight to Done with nothing running or open on it.
+   */
+  async closeResearch(gateway: AgentGateway, taskId: string, close: ResearchClose): Promise<TaskView> {
+    const task = this.store.getTask(taskId);
+    const track = this.track(task);
+    const refuse = (why: string): never => {
+      throw new Error(`${task.key} ${why}; nothing changed.`);
+    };
+    if (task.archivedAt) refuse("is archived");
+    if (track.id !== "research" && track.id !== "spike") refuse(`is on ${track.name}: only Research and Spike tasks can be closed this way`);
+    if (task.stepId !== "decide") refuse(`is in ${this.stepName(task)}, not Decide`);
+    if (routeTarget(track, this.step(track, task.stepId), "done")?.id !== DONE.id) refuse("doesn't go from Decide to Done on its track");
+    if (task.pr?.state === "open" || task.pr?.state === "draft") refuse(`has an open PR (#${task.pr.number})`);
+    if (task.parked && !close.handedOver) refuse("is parked by the developer");
+    const busy = this.store.busyWith(task);
+    if (busy) refuse(busy);
+    // A second close arriving meanwhile finds the task starting work, and is refused.
+    return this.store.whileStarting(taskId, () => this.completeHumanStep(gateway, taskId, close));
+  }
+
+  /** You finished a human step (Tests & QA, Decide), or a bot did (`close`): the task follows the step's `done` route. */
+  async completeHumanStep(gateway: AgentGateway, taskId: string, close?: ResearchClose): Promise<TaskView> {
     this.store.assertNotArchived(taskId);
     const task = this.store.getTask(taskId);
     const step = this.step(this.track(task), task.stepId);
     if (!isHumanStep(step)) throw new Error(`${step.name} isn't a step you complete yourself.`);
     this.store.assertNoProjectRun(task.id);
     this.assertHooksFinished(task);
-    this.store.note(task.id, "human", `You finished ${step.name}`);
+    if (close) this.store.note(task.id, "closed", `Closed by ${close.by.name}${close.handedOver ? " (handed over by you)" : ""}: ${close.outcome}`, null, { kind: "agent", id: close.by.agentId });
+    else this.store.note(task.id, "human", `You finished ${step.name}`);
     await this.advance(gateway, task.id, "done");
     return this.store.getTask(task.id);
   }

@@ -27,6 +27,8 @@ export interface TaskListRow {
   projectName: string;
   pr: PullRequest | null;
   archived: boolean;
+  /** "Closed by <bot>: <outcome>", on a Done task a bot closed with close_research. */
+  closed: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -58,6 +60,7 @@ export function listTaskRows(store: Store, tracks: TrackSource, filter: TaskList
       projectName: t.projectName,
       pr: t.pr,
       archived: !!t.archivedAt,
+      closed: t.stepId === DONE.id ? store.closedLine(t.id) : null,
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
     };

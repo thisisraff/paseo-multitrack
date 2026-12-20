@@ -222,6 +222,12 @@ export default function contribute(server: PluginServerContext, { timers }: { ti
         if (!paseo) throw new Error("Paseo isn't reachable yet; try again in a moment");
         return workflow.startFirstStep(await gatewayFor(paseo), taskId, opts);
       },
+      leads: () => settings.read().leads,
+      closeResearch: async (taskId, close) => {
+        const paseo = paseoRef.current();
+        if (!paseo) throw new Error("Paseo isn't reachable yet; try again in a moment");
+        return workflow.closeResearch(await gatewayFor(paseo), taskId, close);
+      },
       reportOutcome: (agentId, outcome) => {
         const paseo = paseoRef.current();
         return workflow.reportOutcomeAndRecordHead(paseo ? () => gatewayFor(paseo) : null, agentId, outcome);

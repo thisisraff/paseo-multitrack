@@ -23,6 +23,7 @@ Who the caller is matters for filing and starting work:
 - A **driven session** (CONTEXT.md) is one you started yourself: an ad-hoc session in a task's workspace, a session outside any task, or the agent of a schedule or heartbeat you set up.
 - A **step or hook agent**, an agent carrying the tracker's `multitrack.task` label, and a subagent whose parent chain leads to one of those, run **unattended**.
 - A subagent whose parent chain leads to a driven session can file but not start work.
+- A **bot chat**, a driven session of the paseo-bots plugin, can also close research (`close_research`).
 
 Every refused call is logged in the plugin log with the agent id, the tool name and the error. Arguments are never logged.
 
@@ -64,7 +65,7 @@ Looks a task up and returns its card: title, track, step and status, project, or
 
 ## `list_tasks`
 
-Lists the board's tasks, newest-updated first, one short line each (key, title, track and step, PR, created and updated), with no definitions.
+Lists the board's tasks, newest-updated first, one short line each (key, title, track and step, PR, created and updated), with no definitions. A Done task a bot closed with `close_research` ends with "closed by <bot>: <outcome>".
 
 - `project`: a project root path or name, or `all`. Defaults to the caller's project; when that can't be told, every project is listed and the reply says so.
 - `step`: a step id or name on any track, `all` to include Done, or `archived` for archived tasks only. Default: every unarchived task not in Done.
@@ -129,6 +130,33 @@ Starts a Backlog task's first step, as Start on the board does, with "Started by
 **What it changes.** The task moves into its first step and that step's agent starts. A start that fails after the move leaves the task there, and the reply says why.
 
 **What it refuses**, changing nothing: a caller that isn't a driven session (step and hook agents, subagents, and a session Paseo can't describe), a task past Backlog or archived, a track whose first step has no agent, and a call with no caller identity.
+
+## `close_research`
+
+Closes a finished Research or Spike task: finishes its Decide step, as Done with Decide does, with "Closed by <bot>: <outcome>" on its timeline, linked to the bot's chat. Suggested follow-ups stay open, and the reply lists them. The developer undoes it by moving the task back to Decide.
+
+- `task`: required, the task key.
+- `outcome`: required. What was decided, on one line of at most 200 characters.
+- `handed_over`: `true` only when the developer handed over that card. The timeline then says "(handed over by you)"; nothing in code can check it.
+
+**Who may call it.** Only a bot's own chat: a driven session with the paseo-bots label `paseo-bots.bot`. Without `handed_over`, the bot that opened the task (from any of its chats), or the project's Lead when a bot opened it. A task from the New Task form or a filed suggestion, or whose opener can't be read, is the developer's. With `handed_over: true`, any bot.
+
+**Turning it on.** It's off until a project has a Lead. Add one by hand to `host-settings.json` in Multitrack's data folder, as the project's root path and the bot's id; it applies from the next call:
+
+```json
+{ "leads": { "/Users/me/app": "bot-abc123" } }
+```
+
+**What it changes.** The task moves to Done and Done's actions run, with their usual holds for uncommitted or unpushed work.
+
+**What it refuses**, changing nothing:
+
+- a project with no Lead, and a caller who may not close that task: step and hook agents, subagents, ordinary sessions, and a session Paseo can't describe;
+- a track other than Research or Spike, a step other than Decide, or a Decide whose next step isn't Done;
+- an archived task, one with a session working or hooks unfinished, or one whose PR is open (draft included);
+- a parked task, unless it was handed over;
+- an outcome that is blank, has more than one line or is over 200 characters;
+- a call with no caller identity.
 
 ## `report_outcome`
 
