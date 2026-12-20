@@ -56,6 +56,19 @@ test("leads entered by hand in the file survive a settings save", () => {
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).leads, { "/repo": "bot-lead" });
 });
 
+test("malformed leads are logged and ignored, cost no other setting, and stay in the file on a save", () => {
+  for (const leads of [{ "/repo": null, "/other": "bot-lead" }, "bot-lead", null]) {
+    const { settings, file, logs } = setup();
+    const sessions = { ...DEFAULTS.sessions, defaultProvider: "codex" };
+    writeFileSync(file, JSON.stringify({ sessions, merge: { deleteBranch: false }, leads }));
+    assert.deepEqual(settings.read(), { sessions, merge: { deleteBranch: false }, leads: {} });
+    assert.equal(logs.length, 1);
+    assert.ok(logs[0]!.includes(file) && logs[0]!.includes("leads"));
+    settings.save({ merge: { deleteBranch: true } });
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { sessions, merge: { deleteBranch: true }, leads });
+  }
+});
+
 test("an unreadable file means today's defaults and a log, and saving replaces it", () => {
   for (const text of ["{ not json", `{"merge":{"deleteBranch":"yes"}}`]) {
     const { settings, file, logs } = setup();
