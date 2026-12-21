@@ -21,6 +21,8 @@ export const mergeSettingsSchema = z.object({ deleteBranch: z.boolean().default(
 export const hostSettingsSchema = z.object({
   sessions: sessionSettingsSchema.prefault({}),
   merge: mergeSettingsSchema.prefault({}),
+  /** Each project's Lead (CONTEXT.md): project root path → paseo-bots bot id. Edited by hand; a project without one refuses `close_research`. */
+  leads: z.record(z.string(), z.string()).default({}),
 });
 
 export type HostSettingsValues = z.output<typeof hostSettingsSchema>;

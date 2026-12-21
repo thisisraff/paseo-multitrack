@@ -571,7 +571,8 @@ export class Store {
         track.id === from.id
           ? `${stepLabel(from, row.column_id)} → ${to.name}`
           : `${from.name} · ${stepLabel(from, row.column_id)} → ${track.name} · ${to.name}`;
-      this.addEvent(id, "moved", `${who}: ${path}${opts.reason ? ` (${opts.reason})` : ""}`);
+      // Its own kind, so `closedLine` can tell that the task never left Done.
+      this.addEvent(id, keepWrapup ? "moved-in-done" : "moved", `${who}: ${path}${opts.reason ? ` (${opts.reason})` : ""}`);
       // Step agent settings belong to the old track's steps; the task-wide ones go along.
       const models = track.id !== from.id ? this.taskModels(id) : null;
       if (models?.steps) {
@@ -923,6 +924,19 @@ export class Store {
     }
   }
 
+  /** The work running on the task, worded to follow its key ("has a session working"), or null. */
+  busyWith(task: TaskView): string | null {
+    return this.starting.has(task.id)
+      ? "is starting work"
+      : this.agentsForTask(task.id).some((a) => a.state === "working" || a.state === "permission")
+      ? "has a session working"
+      : task.deploy?.state === "running"
+        ? task.deploy.kind === "check" ? "is running its deploy check" : task.deploy.kind === "script" ? `is running ${stepLabel(this.tracks.find(task.trackId), task.stepId)}` : "is deploying"
+        : task.wrapup?.state === "running"
+          ? task.stepId === DONE.id ? "is running its Done actions" : `is running ${stepLabel(this.tracks.find(task.trackId), task.stepId)}'s hooks`
+          : null;
+  }
+
   /**
    * Takes the task off the board without changing it: step, card, workspace and sessions stay.
    * Refused with `ArchiveRefusedError` while work runs on it. `by` is you, or the agent that asked.
@@ -930,15 +944,7 @@ export class Store {
   archiveTask(id: string, by: "you" | { label: string; agentId: string }): TaskView {
     const task = this.getTask(id);
     if (task.archivedAt) return task;
-    const busy = this.starting.has(id)
-      ? "is starting work"
-      : this.agentsForTask(id).some((a) => a.state === "working" || a.state === "permission")
-      ? "has a session working"
-      : task.deploy?.state === "running"
-        ? task.deploy.kind === "check" ? "is running its deploy check" : task.deploy.kind === "script" ? `is running ${stepLabel(this.tracks.find(task.trackId), task.stepId)}` : "is deploying"
-        : task.wrapup?.state === "running"
-          ? task.stepId === DONE.id ? "is running its Done actions" : `is running ${stepLabel(this.tracks.find(task.trackId), task.stepId)}'s hooks`
-          : null;
+    const busy = this.busyWith(task);
     if (busy) throw new ArchiveRefusedError(`${task.key} ${busy}. Wait for it to finish, then archive it.`);
     // A step's unfinished hooks are forgotten (Done's wait for the unarchive): coming back isn't an entry, so nothing would finish them.
     const forget = task.stepId !== DONE.id && task.wrapup && task.wrapup.state !== "done" ? this.currentWrapup(id) : null;
@@ -1577,7 +1583,7 @@ export class Store {
 
   /** When the task entered its current step: its newest move, or its creation. */
   stepEnteredAt(taskId: string): string {
-    const moved = this.get<{ at: string }>("select at from events where task_id = ? and kind = 'moved' order by id desc limit 1", taskId);
+    const moved = this.get<{ at: string }>("select at from events where task_id = ? and kind in ('moved', 'moved-in-done') order by id desc limit 1", taskId);
     return moved?.at ?? this.row(taskId).created_at;
   }
 
@@ -1785,6 +1791,16 @@ export class Store {
       detail: e.detail,
       ...(e.long_detail ? { longDetail: true } : {}),
     }));
+  }
+
+  /** The "Closed by <bot>: <outcome>" line of a Done task a bot closed (`closeResearch`), null once the task has left Done since. */
+  closedLine(taskId: string): string | null {
+    // The close itself makes one move, into Done; any later one out of Done means that close no longer stands.
+    return this.get<{ summary: string }>(
+      `select c.summary from events c where c.task_id = ? and c.kind = 'closed'
+         and (select count(*) from events m where m.task_id = c.task_id and m.kind = 'moved' and m.id > c.id) = 1 order by c.id desc limit 1`,
+      taskId,
+    )?.summary ?? null;
   }
 
   /** An event's detail in full, for one `events` left out. */

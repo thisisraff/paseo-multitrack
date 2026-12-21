@@ -14,7 +14,7 @@ import type { Store, SuggestionCheck } from "./store.ts";
 import type { NeedsYouRow, TaskListRow } from "./task-list.ts";
 
 // A minimal MCP server (streamable HTTP, JSON responses only). Every Paseo agent gets
-// create_task, get_task, list_tasks, list_needs_you, update_task, archive_task and start_task; task agents (in a task's workspace) also get
+// create_task, get_task, list_tasks, list_needs_you, update_task, archive_task, start_task and close_research; task agents (in a task's workspace) also get
 // report_outcome and attach_file. Agents
 // identify themselves with the caller token in their URL, bound to their agent id when their
 // session opens, or else with an x-agent-id header that Claude fills from the PASEO_AGENT_ID
@@ -55,7 +55,7 @@ export const PLUGIN_ID = "multitrack";
  * URLs without a scope predate scopes and belong to task agents.
  */
 export type McpScope = "task" | "session";
-const SHARED_TOOLS = ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task"];
+const SHARED_TOOLS = ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task", "close_research"];
 const SCOPE_TOOLS: Record<McpScope, readonly string[]> = {
   task: [...SHARED_TOOLS, "report_outcome", "attach_file"],
   session: SHARED_TOOLS,
@@ -122,7 +122,7 @@ const GET_TASK_TOOL = {
 const LIST_TASKS_TOOL = {
   name: "list_tasks",
   description:
-    "List the tasks on the developer's board, newest-updated first, one short line each (key, title, track › step, PR, created and updated). " +
+    "List the tasks on the developer's board, newest-updated first, one short line each (key, title, track › step, PR, created and updated; on a Done task a bot closed, who closed it and its outcome). " +
     "Read-only. Rows have no definitions: get_task fetches one. Use it to check for duplicates before filing, or to see what's open. Filters combine.",
   inputSchema: {
     type: "object",
@@ -206,6 +206,29 @@ const START_TASK_TOOL = {
       prompt: { type: "string", description: "Added to the first step's prompt." },
     },
     required: ["task"],
+  },
+};
+
+const OUTCOME_MAX = 200;
+
+const CLOSE_RESEARCH_TOOL = {
+  name: "close_research",
+  description:
+    "Close a finished Research or Spike task that waits in Decide: it goes to Done, as when the developer clicks Done with Decide, and its timeline and `list_tasks` say who closed it and with what outcome. " +
+    "Only for bots, from their own chats: the bot that opened the task, or the Lead of its project if a bot opened it. Step agents, hook agents, subagents and ordinary sessions are refused, and so is every project without a Lead in the host settings. " +
+    "Refused too while a session works on the task, its hooks haven't finished or its PR is open. " +
+    "Suggested follow-ups stay open; the reply lists them, so bring the useful ones to the developer. The developer undoes a close by moving the task back to Decide.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      task: { type: "string", description: "The task key, e.g. RES-12." },
+      outcome: { type: "string", description: `What was decided and what happens with it, on one line of at most ${OUTCOME_MAX} characters.` },
+      handed_over: {
+        type: "boolean",
+        description: "Pass true only when the developer handed over this very card to you. It's needed for a card no bot opened, another bot's card, or a parked one, and the task's history says \"handed over by you\" to the developer.",
+      },
+    },
+    required: ["task", "outcome"],
   },
 };
 
@@ -367,6 +390,8 @@ export interface McpToolHandlers {
    * changing nothing, when the caller can't start work or the task can't start; `error` when it didn't start.
    */
   startTask(agentId: string, input: { task: string; prompt?: string }): Promise<{ key: string; title: string; stepName: string; error: string | null; waiting?: string | null }>;
+  /** Finishes Decide on the Research or Spike task `task` names. Throws, changing nothing, when this caller or the task's state doesn't allow it. `suggestions`: its open ones. */
+  closeResearch(agentId: string, input: { task: string; outcome: string; handedOver: boolean }): Promise<{ key: string; title: string; suggestions: SuggestionLine[] }>;
   /** Archives the task `task` names. `already`: it was archived before. */
   archiveTask(agentId: string, task: string): Promise<{ key: string; title: string; already: boolean }>;
   /** The task a ref (a key, a number or a task id) names, or null. */
@@ -456,7 +481,7 @@ export async function startMcpServer(store: Store, tracks: TrackSource, handlers
   }
 
   function toolsFor(scope: McpScope) {
-    return [createTaskTool(tracks), GET_TASK_TOOL, LIST_TASKS_TOOL, LIST_NEEDS_YOU_TOOL, UPDATE_TASK_TOOL, ARCHIVE_TASK_TOOL, START_TASK_TOOL, ...TASK_TOOLS].filter((t) => SCOPE_TOOLS[scope].includes(t.name));
+    return [createTaskTool(tracks), GET_TASK_TOOL, LIST_TASKS_TOOL, LIST_NEEDS_YOU_TOOL, UPDATE_TASK_TOOL, ARCHIVE_TASK_TOOL, START_TASK_TOOL, CLOSE_RESEARCH_TOOL, ...TASK_TOOLS].filter((t) => SCOPE_TOOLS[scope].includes(t.name));
   }
 
   async function callTool(agentId: string | null, scope: McpScope, params: Record<string, unknown>) {
@@ -495,7 +520,7 @@ export async function startMcpServer(store: Store, tracks: TrackSource, handlers
       }
     }
     if (!agentId) {
-      if (params.name === "update_task" || params.name === "archive_task" || params.name === "start_task") return text("Can't tell which session is calling (no agent id), so the task can't be changed from here.", true);
+      if (params.name === "update_task" || params.name === "archive_task" || params.name === "start_task" || params.name === "close_research") return text("Can't tell which session is calling (no agent id), so the task can't be changed from here.", true);
       if (params.name === "create_task") return text("Can't tell which session is calling (no agent id), so the task can't be filed from here.", true);
       if (params.name === "attach_file") return text("Can't tell which session is calling (no agent id), so the file can't be attached from this session.", true);
       return text("Can't tell which session is calling (no agent id). End your final message with [[outcome: <kind>]] instead.", true);
@@ -547,6 +572,20 @@ export async function startMcpServer(store: Store, tracks: TrackSource, handlers
         if (started.error) return text(`${keyNote(parsed, started.key)}${started.key} “${started.title}” moved to ${started.stepName}, but ${started.stepName} didn't start: ${started.error}. Tell the user; they can start it from the task.`);
         if (started.waiting) return text(`${keyNote(parsed, started.key)}Moved ${started.key} “${started.title}” to ${started.stepName}: ${started.waiting}. Tell the user, then carry on with your own work.`);
         return text(`${keyNote(parsed, started.key)}Started ${started.key} “${started.title}” in ${started.stepName}. Tell the user, then carry on with your own work.`);
+      }
+      if (params.name === "close_research") {
+        const ref = typeof args.task === "string" ? args.task.trim() : "";
+        const parsed = parseTaskRef(ref);
+        if (!parsed) return text(ref ? `“${ref}” isn't a task key. ${KEY_HINT}` : `Pass \`task\`, the task key. ${KEY_HINT}`, true);
+        const outcome = typeof args.outcome === "string" ? args.outcome.trim() : "";
+        if (!outcome) return text("Pass an outcome: what was decided, on one line.", true);
+        if (/[\r\n\u2028\u2029]/.test(outcome)) return text("Keep the outcome to one line.", true);
+        if (outcome.length > OUTCOME_MAX) return text(`Keep the outcome to at most ${OUTCOME_MAX} characters.`, true);
+        if (args.handed_over !== undefined && typeof args.handed_over !== "boolean") return text("`handed_over` is a boolean.", true);
+        const closed = await handlers.closeResearch(agentId, { task: ref, outcome, handedOver: args.handed_over === true });
+        log(`agent ${agentId} closed ${closed.key}`);
+        const followUps = closed.suggestions.length ? ["", "Its suggested follow-ups are still open. Bring the useful ones to the developer:", ...closed.suggestions.map(suggestionLine)] : [];
+        return text([`${keyNote(parsed, closed.key)}Closed ${closed.key} “${closed.title}”: it's in Done. The developer can undo it by moving it back to Decide.`, ...followUps].join("\n"));
       }
       if (params.name === "report_outcome") {
         const kind = OUTCOME_KINDS.find((k) => k === args.kind);
@@ -736,7 +775,8 @@ function formatTaskList(list: TaskList, input: TaskListInput): string {
         ` · ${row.trackName} › ${row.stepName}` +
         (row.pr ? ` · PR #${row.pr.number} (${row.pr.state})` : "") +
         ` · created ${row.createdAt.slice(0, 10)} · updated ${row.updatedAt.slice(0, 16).replace("T", " ")} UTC` +
-        (row.archived ? " · archived" : ""),
+        (row.archived ? " · archived" : "") +
+        (row.closed ? ` · c${row.closed.slice(1)}` : ""),
     );
   }
   if (list.rows.length < list.total) {

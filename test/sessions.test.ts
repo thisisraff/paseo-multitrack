@@ -56,7 +56,7 @@ function gatewaySetup({
       },
     },
   } as unknown as Parameters<typeof paseoGateway>[0];
-  const settings = { read: () => ({ sessions: { defaultModels: {}, defaultEfforts: {}, ...saved, defaultModes }, merge: { deleteBranch: true } }) };
+  const settings = { read: () => ({ sessions: { defaultModels: {}, defaultEfforts: {}, ...saved, defaultModes }, merge: { deleteBranch: true }, leads: {} }) };
   const logs: string[] = [];
   const gateway = paseoGateway(paseo, { mcpServers: {}, toolPolicy: { preapproved: [] } }, settings, (msg) => logs.push(msg));
   const create = (pick?: AgentSettings, own?: AgentSettings) =>

@@ -39,7 +39,7 @@ test("docs/mcp-tools.md documents every tool and every input field tools/list ex
     throw new Error("unused");
   };
   const handlers: McpToolHandlers = {
-    reportOutcome: () => null, updateTask: unused, attachFile: unused, createTask: unused, startTask: unused, archiveTask: unused, getTask: () => null, listTasks: unused, listNeedsYou: unused,
+    reportOutcome: () => null, updateTask: unused, attachFile: unused, createTask: unused, startTask: unused, closeResearch: unused, archiveTask: unused, getTask: () => null, listTasks: unused, listNeedsYou: unused,
   };
   const mcp = await startMcpServer(store, builtinTracks, handlers, () => {});
   t.after(() => mcp.close());

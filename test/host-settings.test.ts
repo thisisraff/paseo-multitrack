@@ -15,6 +15,7 @@ function setup() {
 const DEFAULTS = {
   sessions: { defaultModels: {}, defaultEfforts: {}, defaultModes: {} },
   merge: { deleteBranch: true },
+  leads: {},
 };
 
 test("a missing file means today's defaults, with nothing logged", () => {
@@ -32,8 +33,8 @@ test("a file that already stores the auto modes keeps them", () => {
 test("saved values read back, also from a new instance, as after a reload", () => {
   const { settings, file } = setup();
   const sessions = { defaultProvider: "codex", defaultModels: { claude: "opus" }, defaultEfforts: {}, defaultModes: {} };
-  assert.deepEqual(settings.save({ sessions }), { sessions, merge: DEFAULTS.merge });
-  assert.deepEqual(new HostSettings(file, () => {}).read(), { sessions, merge: DEFAULTS.merge });
+  assert.deepEqual(settings.save({ sessions }), { ...DEFAULTS, sessions });
+  assert.deepEqual(new HostSettings(file, () => {}).read(), { ...DEFAULTS, sessions });
 });
 
 test("saving a section leaves the other one, and replaces the section whole", () => {
@@ -41,11 +42,31 @@ test("saving a section leaves the other one, and replaces the section whole", ()
   settings.save({ merge: { deleteBranch: false } });
   const sessions = { ...DEFAULTS.sessions, defaultProvider: "codex" };
   settings.save({ sessions });
-  assert.deepEqual(settings.read(), { sessions, merge: { deleteBranch: false } });
+  assert.deepEqual(settings.read(), { ...DEFAULTS, sessions, merge: { deleteBranch: false } });
   const { defaultProvider: _, ...rest } = sessions;
   settings.save({ sessions: rest });
   assert.equal(settings.read().sessions.defaultProvider, undefined, "picking Claude (default) removes the key");
   assert.equal(settings.read().merge.deleteBranch, false);
+});
+
+test("leads entered by hand in the file survive a settings save", () => {
+  const { settings, file } = setup();
+  writeFileSync(file, JSON.stringify({ leads: { "/repo": "bot-lead" } }));
+  settings.save({ merge: { deleteBranch: false } });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).leads, { "/repo": "bot-lead" });
+});
+
+test("malformed leads are logged and ignored, cost no other setting, and stay in the file on a save", () => {
+  for (const leads of [{ "/repo": null, "/other": "bot-lead" }, "bot-lead", null]) {
+    const { settings, file, logs } = setup();
+    const sessions = { ...DEFAULTS.sessions, defaultProvider: "codex" };
+    writeFileSync(file, JSON.stringify({ sessions, merge: { deleteBranch: false }, leads }));
+    assert.deepEqual(settings.read(), { sessions, merge: { deleteBranch: false }, leads: {} });
+    assert.equal(logs.length, 1);
+    assert.ok(logs[0]!.includes(file) && logs[0]!.includes("leads"));
+    settings.save({ merge: { deleteBranch: true } });
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { sessions, merge: { deleteBranch: true }, leads });
+  }
 });
 
 test("an unreadable file means today's defaults and a log, and saving replaces it", () => {

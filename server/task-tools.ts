@@ -6,9 +6,9 @@ import type { Attachments } from "./attachments.ts";
 import type { AdoptablePr } from "./github.ts";
 import type { PullRequest } from "../shared/pull-request.ts";
 import { KEY_HINT, toSuggestionLine, type McpToolHandlers } from "./mcp.ts";
-import { callerLabel, callerProject, callerRole, drivenSession, resolveCaller, type OriginPaseo } from "./origin.ts";
+import { botOf, callerLabel, callerProject, callerRole, drivenSession, resolveCaller, trimSlash, type OriginPaseo } from "./origin.ts";
 import { ArchiveRefusedError, DefinitionConflictError, type Store, type SuggestionCheck } from "./store.ts";
-import { StartRefusedError, type Workflow } from "./workflow.ts";
+import { StartRefusedError, type ResearchClose, type Workflow } from "./workflow.ts";
 import { listNeedsYouRows, listTaskRows } from "./task-list.ts";
 
 /** What agents' multitrack tools do to the board, for the MCP server in mcp.ts. */
@@ -21,6 +21,10 @@ export function taskToolHandlers(deps: {
   adoptablePr: (projectPath: string, number: number) => Promise<AdoptablePr>;
   /** `Workflow.startFirstStep` with Paseo's gateway: Create and start (decisions 21 and 66). */
   startFirstStep: (taskId: string, opts: { append?: string; startedBy?: { title: string; agentId: string } }) => ReturnType<Workflow["startFirstStep"]>;
+  /** The host settings' `leads`, read on each call: the file is edited by hand. */
+  leads: () => Record<string, string>;
+  /** `Workflow.closeResearch` with Paseo's gateway. */
+  closeResearch: (taskId: string, close: ResearchClose) => Promise<unknown>;
   reportOutcome: (agentId: string, outcome: Outcome) => SuggestionCheck | null | Promise<SuggestionCheck | null>;
   log: (msg: string) => void;
 }): McpToolHandlers {
@@ -150,6 +154,24 @@ export function taskToolHandlers(deps: {
       if (!driven.ok) throw new Error(`${driven.reason}; nothing changed.`);
       const result = await deps.startFirstStep(task.id, { append: prompt, startedBy: { title: driven.title, agentId } });
       return { key: task.key, title: task.title, stepName: result.step.name, error: result.error, waiting: result.waiting };
+    },
+    closeResearch: async (agentId, { task: ref, outcome, handedOver }) => {
+      const task = findTask(ref);
+      const lead = Object.entries(deps.leads()).find(([path]) => trimSlash(path) === trimSlash(task.projectPath))?.[1];
+      if (!lead) throw new Error(`${task.projectName} has no Lead in Multitrack's host settings, so only the developer can close its research; nothing changed.`);
+      const paseo = deps.paseo();
+      const driven = await drivenSession({ store, paseo, agentId });
+      const bot = driven.ok ? await botOf(paseo, agentId) : null;
+      if (!bot) throw new Error("Only a bot's own chat can close research, not a step agent, a hook agent, a subagent or an ordinary session; nothing changed.");
+      if (!handedOver) {
+        // Only an agent's create_task makes the first version the agent's: a suggestion the developer filed is the developer's card.
+        const openedByAgent = store.versions(task.id).at(-1)?.author === "agent";
+        const opener = openedByAgent && task.origin?.agentId ? await botOf(paseo, task.origin.agentId) : null;
+        if (!opener) throw new Error(`${task.key} wasn't opened by a bot, as far as Multitrack can tell, so it's the developer's to close. Pass \`handed_over: true\` only if the developer handed you this card; nothing changed.`);
+        if (bot.id !== opener.id && bot.id !== lead) throw new Error(`${task.key} was opened by another bot, and you aren't ${task.projectName}'s Lead. Pass \`handed_over: true\` only if the developer handed you this card; nothing changed.`);
+      }
+      await deps.closeResearch(task.id, { by: { name: bot.name, agentId }, outcome, handedOver });
+      return { key: task.key, title: task.title, suggestions: store.suggestions(task.id).filter((s) => s.state === "open").map((s) => toSuggestionLine(s, tracks)) };
     },
     getTask: (ref) => {
       const task = store.findTask(ref);

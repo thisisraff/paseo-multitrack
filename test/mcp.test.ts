@@ -38,6 +38,7 @@ const row = {
   projectName: "repo",
   pr: { number: 42, url: "https://github.com/o/r/pull/42", state: "open" as const },
   archived: false,
+  closed: null,
   createdAt: "2026-10-11T08:30:00.000Z",
   updatedAt: "2026-10-12T14:03:27.000Z",
 };
@@ -103,6 +104,11 @@ async function setup(
       if (input.task === "FEAT-3") throw new Error("FEAT-3 is in Build, not Backlog; nothing changed.");
       return { key: "FEAT-12", title: "Retry imports", stepName: "Define", error: input.task === "FEAT-4" ? "provider offline" : null };
     },
+    closeResearch: async (agentId, input) => {
+      calls.push(["close", agentId, input]);
+      if (input.task === "RES-3") throw new Error("RES-3 is in Research, not Decide; nothing changed.");
+      return { key: "RES-12", title: "Pick a queue", suggestions: input.task === "RES-12" ? [{ id: 7, title: "Build it", state: "open", filedTaskKey: null, trackName: "Feature" }] : [] };
+    },
     getTask: (ref) => (/^(feat-|#)?12$/i.test(ref) || ref === "tsk_12" ? found : /^bug-12$/i.test(ref) ? found : null),
     listTasks: async (agentId, input) => {
       if (input.step === "nope") throw new Error('Unknown step "nope". Steps: Backlog, Review, Done.');
@@ -145,7 +151,7 @@ test("speaks enough MCP for a client to list and call tools", async (t) => {
   assert.equal(init.json.result.serverInfo.version, version, "bump PLUGIN_VERSION in server/mcp.ts with package.json");
   assert.equal((await rpc({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
   const tools = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.deepEqual(tools.json.result.tools.map((t: { name: string }) => t.name), ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task", "report_outcome", "attach_file"]);
+  assert.deepEqual(tools.json.result.tools.map((t: { name: string }) => t.name), ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task", "close_research", "report_outcome", "attach_file"]);
 
   const call = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report_outcome", arguments: { kind: "done", message: "Plan" } } }, "agent-1");
   assert.equal(call.json.result.isError, false);
@@ -410,13 +416,13 @@ test("requests without the secret are refused", async (t) => {
 test("port and secret survive a restart", async () => {
   const { store, mcp, server } = await setup();
   await mcp.close();
-  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
+  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }), closeResearch: async () => ({ key: "", title: "", suggestions: [] }) }, () => {});
   assert.equal(again.attachmentFor("task").mcpServers[MCP_SERVER_NAME]!.url, server.url);
   await again.close();
 });
 
 test("a plugin disposed while the MCP server starts doesn't take the port with it", async (t) => {
-  const noop: McpToolHandlers = { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) };
+  const noop: McpToolHandlers = { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }), closeResearch: async () => ({ key: "", title: "", suggestions: [] }) };
   const dir = mkdtempSync(join(tmpdir(), "wt-mcp-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "tracker.db");
@@ -447,7 +453,7 @@ test("the port is still reclaimed when the previous instance lets go of it a mom
   const port = (holder.address() as AddressInfo).port;
   store.setMeta("mcp.port", String(port));
   setTimeout(() => holder.close(), 50);
-  const mcp = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
+  const mcp = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async () => ({ id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }), closeResearch: async () => ({ key: "", title: "", suggestions: [] }) }, () => {});
   await mcp.close();
   assert.equal(store.meta("mcp.port"), String(port));
 });
@@ -469,7 +475,7 @@ test("other agents see every tool but report_outcome and attach_file, and only t
   t.after(() => mcp.close());
   const tools = async (url: string) => (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "agent-1", url)).json.result.tools as { name: string; description: string }[];
   const names = async (url: string) => (await tools(url)).map((t) => t.name);
-  const shared = ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task"];
+  const shared = ["create_task", "get_task", "list_tasks", "list_needs_you", "update_task", "archive_task", "start_task", "close_research"];
   assert.deepEqual(await names(sessionUrl), shared);
   assert.deepEqual(await names(server.url.replace("&scope=task", "")), [...shared, "report_outcome", "attach_file"], "unscoped URLs are task URLs");
   assert.deepEqual(mcp.attachmentFor("session").toolPolicy.preapproved.map((p) => p.tool), shared);
@@ -834,6 +840,12 @@ test("list_needs_you names each row's project across projects, and says when not
   assert.equal((await empty.listNeedsYou({}, "agent-1")).content[0]!.text, "Needs you in repo: 0\nNothing waits on you. Parked tasks aren't included (include_parked: true).");
 });
 
+test("list_tasks ends a Done row a bot closed with who closed it and the outcome", async (t) => {
+  const { mcp, listTasks } = await setup(builtinTracks, summary, { scope: { projectName: "repo", fellBack: false }, rows: [{ ...row, closed: "Closed by CrateCheck Lead: Use SQLite" }], total: 1 });
+  t.after(() => mcp.close());
+  assert.ok((await listTasks({ step: "done" }, "agent-1")).content[0]!.text.endsWith(" UTC · closed by CrateCheck Lead: Use SQLite"));
+});
+
 test("list_tasks marks archived rows", async (t) => {
   const { mcp, listTasks } = await setup(builtinTracks, summary, { scope: { projectName: "repo", fellBack: false }, rows: [{ ...row, archived: true }], total: 1 });
   t.after(() => mcp.close());
@@ -894,6 +906,44 @@ test("the start option and start_task say to start only when the developer expli
   for (const text of [create.inputSchema.properties.start!.description!, startTask.description]) assert.match(text, /only when the developer explicitly asks to start it now/);
 });
 
+test("close_research closes through the handler, lists the open follow-ups and passes refusals on as tool errors", async (t) => {
+  const { mcp, calls, rpc, sessionUrl } = await setup();
+  t.after(() => mcp.close());
+  const close = async (args: unknown, agentId?: string) =>
+    (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "close_research", arguments: args } }, agentId, sessionUrl)).json.result as { isError: boolean; content: { text: string }[] };
+  const closed = await close({ task: "RES-12", outcome: " Use SQLite\n" }, "lead");
+  assert.equal(closed.isError, false);
+  assert.match(closed.content[0]!.text, /^Closed RES-12 “Pick a queue”[^]*still open[^]*- #7 Build it \(Feature\): open$/);
+  await close({ task: "RES-13", outcome: "x".repeat(200), handed_over: true }, "lead");
+  assert.deepEqual(calls, [
+    ["close", "lead", { task: "RES-12", outcome: "Use SQLite", handedOver: false }],
+    ["close", "lead", { task: "RES-13", outcome: "x".repeat(200), handedOver: true }],
+  ]);
+  const refused = await close({ task: "RES-3", outcome: "Use SQLite" }, "lead");
+  assert.deepEqual([refused.isError, refused.content[0]!.text], [true, "RES-3 is in Research, not Decide; nothing changed."]);
+});
+
+test("close_research refuses a bad outcome, key or handed_over, and a call with no agent id, before the handler", async (t) => {
+  const { mcp, calls, rpc, sessionUrl } = await setup();
+  t.after(() => mcp.close());
+  const close = async (args: object, agentId?: string) =>
+    (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "close_research", arguments: { task: "RES-12", outcome: "Use SQLite", ...args } } }, agentId, sessionUrl)).json.result as { isError: boolean; content: { text: string }[] };
+  for (const [args, why] of [
+    [{ outcome: "  " }, /Pass an outcome/],
+    [{ outcome: undefined }, /Pass an outcome/],
+    [{ outcome: "Use SQLite\nand WAL" }, /one line/],
+    [{ outcome: "x".repeat(201) }, /at most 200/],
+    [{ task: "nope" }, /isn't a task key/],
+    [{ handed_over: "yes" }, /is a boolean/],
+  ] as const) {
+    const refused = await close(args, "lead");
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0]!.text, why);
+  }
+  assert.match((await close({})).content[0]!.text, /Can't tell which session is calling/);
+  assert.deepEqual(calls, []);
+});
+
 // --- Caller tokens: Codex sends the x-agent-id header unexpanded, so the URL's caller token names the session ---
 
 test("a call whose URL carries a bound caller token is the token's agent, even with the header Codex sends", async (t) => {
@@ -941,7 +991,7 @@ test("a caller token still names its agent after the MCP server restarts on the 
   store.bindCallerToken("tok-1", "codex-1");
   await mcp.close();
   const seen: (string | null)[] = [];
-  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async (agentId) => (seen.push(agentId), { id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }) }, () => {});
+  const again = await startMcpServer(store, builtinTracks, { reportOutcome: () => null, updateTask: async () => ({ key: "", title: "", version: 0 }), archiveTask: async () => ({ key: "", title: "", already: false }), createTask: async (agentId) => (seen.push(agentId), { id: "", key: "", title: "", trackName: "", projectName: "" }), getTask: () => null, listTasks: async () => ({ scope: { projectName: null, fellBack: false }, rows: [], total: 0 }), listNeedsYou: async () => ({ scope: { projectName: null, fellBack: false }, rows: [] }), attachFile: async () => ({ name: "", ref: "" }), startTask: async () => ({ key: "", title: "", stepName: "", error: null }), closeResearch: async () => ({ key: "", title: "", suggestions: [] }) }, () => {});
   await fetch(`${sessionUrl}&caller=tok-1`, { method: "POST", headers: { "content-type": "application/json", "x-agent-id": "${PASEO_AGENT_ID}" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_task", arguments: { title: "Retry imports", description: "x" } } }) });
   await again.close();
   assert.deepEqual(seen, ["codex-1"]);
