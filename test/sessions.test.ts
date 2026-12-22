@@ -349,3 +349,58 @@ test("the Paseo CLI: PASEO_CLI, then PASEO_BIN, then paseo on the PATH, then the
   assert.equal(paseoCli({ PATH: "/usr/bin" }, has(app)), app);
   assert.equal(paseoCli({ PATH: "/usr/bin" }, has()), "paseo", "nowhere: the bare name, whose ENOENT says what's missing");
 });
+
+type ArchiveCall = { workspaceId: string; options?: unknown };
+type ArchiveAnswer = { archivedAt: string | null; error: string | null; warnings?: { message: string; plugin?: { id: string; name: string } }[] };
+
+/** A Paseo whose workspace archive answers `answers` in turn, recording each call's arguments. */
+function archiveSetup(...answers: ArchiveAnswer[]) {
+  const calls: ArchiveCall[] = [];
+  const paseo = {
+    workspaces: {
+      archive: async (workspaceId: string, ...rest: unknown[]) => {
+        calls.push(rest.length ? { workspaceId, options: rest[0] } : { workspaceId });
+        return { requestId: "r", workspaceId, ...(answers.shift() ?? { archivedAt: "2026-12-21T00:00:00.000Z", error: null }) };
+      },
+    },
+  } as unknown as Parameters<typeof paseoGateway>[0];
+  const settings = { read: () => ({ sessions: { defaultModels: {}, defaultEfforts: {}, defaultModes: {} }, merge: { deleteBranch: true }, leads: {} }) };
+  return { calls, gateway: paseoGateway(paseo, { mcpServers: {}, toolPolicy: { preapproved: [] } }, settings) };
+}
+
+const refused: ArchiveAnswer = {
+  archivedAt: null,
+  error: "1 agent is still running and will be stopped. (+1 more warning)",
+  warnings: [{ message: "1 agent is still running and will be stopped." }, { message: "Unsaved canvas.", plugin: { id: "design-canvas", name: "Design canvas" } }],
+};
+
+test("an ordinary archive sends no options, so it works on Paseo before 0.22 too", async () => {
+  const { calls, gateway } = archiveSetup();
+  assert.deepEqual(await gateway.archiveWorkspace("wks_1", { force: false }), { error: null });
+  assert.deepEqual(calls, [{ workspaceId: "wks_1" }]);
+});
+
+test("Paseo refusing an ordinary archive with warnings is a failure that lists every warning, and nothing is forced", async () => {
+  const { calls, gateway } = archiveSetup(refused);
+  assert.deepEqual(await gateway.archiveWorkspace("wks_1", { force: false }), {
+    error: "Paseo didn't archive the workspace: 1 agent is still running and will be stopped. Design canvas: Unsaved canvas.",
+  });
+  assert.deepEqual(calls, [{ workspaceId: "wks_1" }]);
+});
+
+test("a forced cleanup Paseo refused with warnings is sent again with force", async () => {
+  const { calls, gateway } = archiveSetup(refused);
+  assert.deepEqual(await gateway.archiveWorkspace("wks_1", { force: true }), { error: null });
+  assert.deepEqual(calls, [{ workspaceId: "wks_1" }, { workspaceId: "wks_1", options: { force: true } }]);
+});
+
+test("a forced cleanup isn't sent again when Paseo gave no warnings (before 0.22, or an error of its own)", async () => {
+  const { calls, gateway } = archiveSetup({ archivedAt: null, error: "worktree is locked" });
+  assert.deepEqual(await gateway.archiveWorkspace("wks_1", { force: true }), { error: "worktree is locked" });
+  assert.deepEqual(calls, [{ workspaceId: "wks_1" }]);
+});
+
+test("a forced archive Paseo still refuses reports its warnings", async () => {
+  const { gateway } = archiveSetup(refused, refused);
+  assert.match((await gateway.archiveWorkspace("wks_1", { force: true })).error ?? "", /^Paseo didn't archive the workspace: 1 agent is still running/);
+});

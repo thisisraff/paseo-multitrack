@@ -556,7 +556,7 @@ export class StepHooks {
     try {
       if (!worktree) return await this.archiveSessions(gateway, taskId, { forget: true });
       if (keepsWorktree) return await this.archiveSessions(gateway, taskId, { forget: false });
-      return await this.archiveWorkspace(gateway, taskId, task.workspaceId);
+      return await this.archiveWorkspace(gateway, taskId, task.workspaceId, pass.force);
     } finally {
       this.archiving.delete(taskId);
     }
@@ -760,10 +760,10 @@ export class StepHooks {
   }
 
   /** A failed archive is shown on the card, with Retry and Skip: the workspace stays. */
-  private async archiveWorkspace(gateway: AgentGateway, taskId: string, workspaceId: string): Promise<ActionResult> {
+  private async archiveWorkspace(gateway: AgentGateway, taskId: string, workspaceId: string, force: boolean): Promise<ActionResult> {
     let error: string | null;
     try {
-      ({ error } = await gateway.archiveWorkspace(workspaceId));
+      ({ error } = await gateway.archiveWorkspace(workspaceId, { force }));
     } catch (err) {
       error = errorMessage(err);
     }

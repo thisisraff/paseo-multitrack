@@ -64,6 +64,8 @@ export function fakeGateway() {
   /** Branches that exist locally or on origin. */
   const branches = new Set(["main", "task/playlist-import"]);
   const archived: string[] = [];
+  /** Whether each archive was forced, in order. */
+  const archiveForced: boolean[] = [];
   const archivedAgents: string[] = [];
   /** Agents whose archive fails, with the error. */
   const agentArchiveFailures = new Map<string, string>();
@@ -140,8 +142,9 @@ export function fakeGateway() {
       headReads.push(pushedHead);
       return { ...state, unpushed: unpushedPast.get(pushedHead) ?? state.unpushed };
     },
-    async archiveWorkspace(workspaceId) {
+    async archiveWorkspace(workspaceId, { force }) {
       archived.push(workspaceId);
+      archiveForced.push(force);
       await archive.gate;
       return { error: archive.error };
     },
@@ -182,7 +185,7 @@ export function fakeGateway() {
       return answer;
     },
   };
-  return { gateway, created, createdWorkspaces, fetched, sent, sendFailures, stopped, git, github, worktree, inspected, gitReads, headReads, unpushedPast, archived, archive, branches, archivedAgents, agentArchiveFailures, pulls, pullLookups, deletion, deletions, stacked, stacking, retargetFailures, retargets, closedByDelete };
+  return { gateway, created, createdWorkspaces, fetched, sent, sendFailures, stopped, git, github, worktree, inspected, gitReads, headReads, unpushedPast, archived, archiveForced, archive, branches, archivedAgents, agentArchiveFailures, pulls, pullLookups, deletion, deletions, stacked, stacking, retargetFailures, retargets, closedByDelete };
 }
 
 /** A deploy runner that never starts anything: tests finish runs with `finish` and `gone`. */
