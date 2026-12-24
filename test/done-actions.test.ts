@@ -240,14 +240,32 @@ test("a held archive is rechecked when a session ends its turn, and by the recon
 });
 
 test("Clean up anyway archives a held workspace despite what holds it", async () => {
-  const { workflow, gateway, task, store, archived, worktree } = await finishedWork();
+  const { workflow, gateway, task, store, archived, archiveForced, worktree } = await finishedWork();
   worktree.uncommitted = 3;
   await workflow.move(gateway, task.id, "done", toDone);
   await workflow.hooks.cleanUpNow(gateway, task.id);
   assert.deepEqual(archived, [], "Clean up now still runs the checks");
   await workflow.hooks.act(gateway, task.id, "force");
   assert.deepEqual(archived, ["wks_1"]);
+  assert.deepEqual(archiveForced, [true], "only your Clean up anyway forces Paseo's archive");
   assert.equal(store.getTask(task.id).workspaceId, null);
+});
+
+test("an archive at Done, Clean up now and Retry never force Paseo's archive", async () => {
+  const ctx = await finishedWork();
+  ctx.archive.error = "Paseo didn't archive the workspace: 1 agent is still running and will be stopped.";
+  await ctx.workflow.move(ctx.gateway, ctx.task.id, "done", toDone);
+  assert.equal(ctx.store.getTask(ctx.task.id).wrapup?.detail, "Paseo didn't archive the workspace: 1 agent is still running and will be stopped.");
+  await ctx.workflow.hooks.act(ctx.gateway, ctx.task.id, "retry");
+  assert.deepEqual(ctx.archiveForced, [false, false]);
+  assert.equal(ctx.store.getTask(ctx.task.id).workspaceId, "wks_1", "a refused archive keeps the workspace");
+
+  const held = await finishedWork();
+  held.worktree.uncommitted = 1;
+  await held.workflow.move(held.gateway, held.task.id, "done", toDone);
+  held.worktree.uncommitted = 0;
+  await held.workflow.hooks.cleanUpNow(held.gateway, held.task.id);
+  assert.deepEqual(held.archiveForced, [false]);
 });
 
 test("Skip on a held archive finishes the list and keeps the workspace, for good", async () => {

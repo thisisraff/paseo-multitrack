@@ -5,7 +5,8 @@ import type { Store, TaskOrigin } from "./store.ts";
 /** The slice of `PaseoApi` needed to place a session in a project. */
 export interface OriginPaseo {
   agents: { ref(agentId: string): { refresh(): Promise<{ agent: AgentSnapshot } | null> } };
-  workspaces: { ref(workspaceId: string): { refresh(): Promise<{ projectRootPath: string; title?: string | null } | null> } };
+  // A workspace with no project (Paseo 0.22) has no root.
+  workspaces: { ref(workspaceId: string): { refresh(): Promise<{ projectRootPath: string | null; title?: string | null } | null> } };
   projects: { list(): Promise<{ projects: readonly { projectRootPath: string; projectDisplayName: string }[] }> };
 }
 

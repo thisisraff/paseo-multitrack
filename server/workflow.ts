@@ -114,8 +114,11 @@ export interface AgentGateway {
    * a merged PR's head, whose commits count as pushed even once its branch is gone from origin.
    */
   readWorktree(directory: string, base: string | null, pushedHead?: string): Promise<Omit<WorktreeState, "pr">>;
-  /** Paseo's "Archive workspace": stops it, archives its sessions, removes a worktree Paseo created. */
-  archiveWorkspace(workspaceId: string): Promise<{ error: string | null }>;
+  /**
+   * Paseo's "Archive workspace": stops it, archives its sessions, removes a worktree Paseo created.
+   * Paseo 0.22 refuses one it has warnings about unless forced; `force` is only for your Clean up anyway.
+   */
+  archiveWorkspace(workspaceId: string, options: { force: boolean }): Promise<{ error: string | null }>;
   /** Archives one session (it stays in Paseo's history). */
   archiveAgent(agentId: string): Promise<void>;
   /** Whether `branch` exists locally or on origin, as seen from `directory`. */

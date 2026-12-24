@@ -35,6 +35,11 @@ export const LABEL_TASK = `${PLUGIN_ID}.task`;
 // The label value keeps the old word: sessions started before the rename carry it.
 export const LABEL_STEP = `${PLUGIN_ID}.column`;
 
+/** Every warning Paseo refused an archive with (its `error` names only the first), each plugin's with its name. */
+function archiveRefusal(warnings: readonly { message: string; plugin?: { name: string } }[]): string {
+  return `Paseo didn't archive the workspace: ${warnings.map((w) => (w.plugin ? `${w.plugin.name}: ${w.message}` : w.message)).join(" ")}`;
+}
+
 /** The branch name after `task/`: the task key, which is unique, then the title, e.g. `feat-12-playlist-import`. */
 export function branchSlug(title: string, key: string): string {
   const base = title
@@ -256,10 +261,13 @@ export function paseoGateway(paseo: PaseoApi, mcp: McpAttachment, settings: Sess
       });
     },
     findPullRequest: (directory, number) => findPullRequest(directory, undefined, number),
-    async archiveWorkspace(workspaceId) {
+    async archiveWorkspace(workspaceId, { force }) {
       try {
-        const { error } = await paseo.workspaces.archive(workspaceId);
-        return { error };
+        // Without options first: a Paseo before 0.22 reads a second argument as a request id, and never refuses with warnings.
+        let result = await paseo.workspaces.archive(workspaceId);
+        // Only Paseo 0.22 and later refuse with warnings, so only they get `force`, and only for your Clean up anyway.
+        if (force && result.warnings?.length) result = await paseo.workspaces.archive(workspaceId, { force: true });
+        return { error: result.warnings?.length ? archiveRefusal(result.warnings) : result.error };
       } catch (err) {
         return { error: errorMessage(err) };
       }
